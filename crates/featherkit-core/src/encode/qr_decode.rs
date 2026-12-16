@@ -38,7 +38,7 @@ fn rgba_to_gray(width: usize, height: usize, rgba: &[u8]) -> CoreResult<Vec<u8>>
         ));
     }
     let mut gray = Vec::with_capacity(width * height);
-    for pixel in rgba[..needed].chunks_exact(4) {
+    for pixel in rgba[..needed].as_chunks::<4>().0 {
         let r = pixel[0] as u32;
         let g = pixel[1] as u32;
         let b = pixel[2] as u32;

@@ -324,7 +324,7 @@ impl QrTemplateTool {
         let history: Vec<SavedQrHistory> = cx.settings.qr_history.clone();
         // Three thumbnails per row, sized to the left canvas so the strip never
         // pushes the column wider than its 3/5 share.
-        let hist_card_w = ((canvas_w - 32.0 - 20.0) / 3.0).max(96.0).min(HIST_CARD_W);
+        let hist_card_w = ((canvas_w - 32.0 - 20.0) / 3.0).clamp(96.0, HIST_CARD_W);
         ui.card().w_fill().children(|ui| {
             ui.column().w_fill().gap(12).children(|ui| {
                 ui.row().w_fill().items_center().gap(8).children(|ui| {

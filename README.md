@@ -6,8 +6,8 @@
 
 轻量、离线的 Windows 开发者工具箱，基于 Rust 与 [CPUI](https://cpui.io) 构建。
 
-[![CI](https://github.com/Mystic-Stars/FeatherKit/actions/workflows/ci.yml/badge.svg)](https://github.com/Mystic-Stars/FeatherKit/actions/workflows/ci.yml)
-[![Release](https://github.com/Mystic-Stars/FeatherKit/actions/workflows/release.yml/badge.svg)](https://github.com/Mystic-Stars/FeatherKit/releases/latest)
+[![CI](https://github.com/fairyland-cat/FeatherKit-Enhanced/actions/workflows/ci.yml/badge.svg)](https://github.com/fairyland-cat/FeatherKit-Enhanced/actions/workflows/ci.yml)
+[![Release](https://github.com/fairyland-cat/FeatherKit-Enhanced/actions/workflows/release.yml/badge.svg)](https://github.com/fairyland-cat/FeatherKit-Enhanced/releases/latest)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 [下载增强版](https://github.com/fairyland-cat/FeatherKit-Enhanced/releases/latest) · [更新日志](CHANGELOG.md) · [更新路线图](ROADMAP.md) · [上游仓库](https://github.com/Mystic-Stars/FeatherKit)

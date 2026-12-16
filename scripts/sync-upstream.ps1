@@ -3,9 +3,8 @@
     Sync this enhanced fork with upstream FeatherKit and push the result.
 
 .DESCRIPTION
-    Fetches upstream/master, merges it into the current branch, removes the
-    upstream GitHub Actions workflows (this fork's PAT has no workflow scope),
-    and pushes to origin/master.
+    Fetches upstream/master, merges it into the current branch, and pushes to
+    origin/master. GitHub Actions workflows are kept in sync with upstream.
 
 .PARAMETER Rebase
     Rebase local commits on top of upstream instead of creating a merge commit.
@@ -63,16 +62,6 @@ if ($Rebase) {
 if ($LASTEXITCODE -ne 0) {
     Write-Warning "Conflicts detected. Resolve them manually, then rerun this script."
     exit 1
-}
-
-# Current PAT has no workflow scope; drop upstream workflows to keep pushes valid.
-if (Test-Path ".github/workflows") {
-    Write-Host "==> Removing upstream GitHub Actions workflows" -ForegroundColor Cyan
-    git rm -r --ignore-unmatch .github/workflows | Out-Null
-    if (git status --porcelain) {
-        git commit -m "chore: drop upstream workflows (PAT lacks workflow scope)"
-        if ($LASTEXITCODE -ne 0) { throw "Commit after workflow removal failed." }
-    }
 }
 
 $token = if ($GithubToken) { $GithubToken } else { $env:GITHUB_TOKEN }

@@ -24,21 +24,22 @@ pub fn template_fields(content: &str) -> Vec<String> {
     let bytes = content.as_bytes();
     let mut i = 0usize;
     while i + 1 < bytes.len() {
-        if bytes[i] == b'{' && bytes[i + 1] == b'{' {
-            if let Some(rel_end) = content[i + 2..].find("}}") {
-                let end = i + 2 + rel_end;
-                let name = &content[i + 2..end];
-                if !name.is_empty()
-                    && name
-                        .chars()
-                        .all(|c| !c.is_whitespace() && c != '{' && c != '}')
-                    && !fields.iter().any(|f| f == name)
-                {
-                    fields.push(name.to_owned());
-                }
-                i = end + 2;
-                continue;
+        if bytes[i] == b'{'
+            && bytes[i + 1] == b'{'
+            && let Some(rel_end) = content[i + 2..].find("}}")
+        {
+            let end = i + 2 + rel_end;
+            let name = &content[i + 2..end];
+            if !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| !c.is_whitespace() && c != '{' && c != '}')
+                && !fields.iter().any(|f| f == name)
+            {
+                fields.push(name.to_owned());
             }
+            i = end + 2;
+            continue;
         }
         i += 1;
     }
@@ -66,18 +67,18 @@ pub fn fill_template(content: &str, values: &HashMap<String, String>) -> CoreRes
     let mut out = String::with_capacity(content.len());
     let mut i = 0usize;
     while i < content.len() {
-        if content[i..].starts_with("{{") {
-            if let Some(rel_end) = content[i + 2..].find("}}") {
-                let end = i + 2 + rel_end;
-                let name = &content[i + 2..end];
-                if let Some(value) = values.get(name) {
-                    out.push_str(value);
-                } else {
-                    out.push_str(&content[i..end + 2]);
-                }
-                i = end + 2;
-                continue;
+        if content[i..].starts_with("{{")
+            && let Some(rel_end) = content[i + 2..].find("}}")
+        {
+            let end = i + 2 + rel_end;
+            let name = &content[i + 2..end];
+            if let Some(value) = values.get(name) {
+                out.push_str(value);
+            } else {
+                out.push_str(&content[i..end + 2]);
             }
+            i = end + 2;
+            continue;
         }
         let ch = content[i..].chars().next().unwrap();
         out.push(ch);
