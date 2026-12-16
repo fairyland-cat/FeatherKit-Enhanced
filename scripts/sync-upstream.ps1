@@ -32,9 +32,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$repoRoot = git rev-parse --show-toplevel
-if (-not $repoRoot) {
-    throw "Current directory is not inside a Git repository."
+$repoRoot = Split-Path -Parent $PSScriptRoot
+if (-not (Test-Path (Join-Path $repoRoot ".git"))) {
+    throw "Cannot find the Git repository root next to this script."
 }
 Set-Location $repoRoot
 
