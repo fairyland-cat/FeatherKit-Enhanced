@@ -10,7 +10,7 @@
 [![Release](https://github.com/Mystic-Stars/FeatherKit/actions/workflows/release.yml/badge.svg)](https://github.com/Mystic-Stars/FeatherKit/releases/latest)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-[下载最新版本](https://github.com/Mystic-Stars/FeatherKit/releases/latest) · [更新日志](CHANGELOG.md) · [更新路线图](ROADMAP.md) · [问题反馈](https://github.com/Mystic-Stars/FeatherKit/issues)
+[下载增强版](https://github.com/fairyland-cat/FeatherKit-Enhanced/releases/latest) · [更新日志](CHANGELOG.md) · [更新路线图](ROADMAP.md) · [上游仓库](https://github.com/Mystic-Stars/FeatherKit)
 
 </div>
 
@@ -57,10 +57,9 @@
 
 ## 下载
 
-前往 [GitHub Releases](https://github.com/Mystic-Stars/FeatherKit/releases/latest) 获取 Windows x64 版本（均附带 `SHA256SUMS.txt`）：
+本增强版提供预编译的 Windows x64 单文件程序，请从 [FeatherKit-Enhanced Releases](https://github.com/fairyland-cat/FeatherKit-Enhanced/releases/latest) 下载 `featherkit.exe`，并可用同页的 `SHA256SUMS.txt` 校验。
 
-- `*-portable.exe`：单文件便携版，免安装，支持在设置内原地更新
-- `*-setup.exe`：Windows NSIS 安装程序
+上游原版请前往 [Mystic-Stars/FeatherKit Releases](https://github.com/Mystic-Stars/FeatherKit/releases/latest)，提供便携版与 NSIS 安装程序。
 
 ## 内置工具（33）
 
@@ -88,6 +87,17 @@ cargo run -p featherkit --release   # 编译并运行
 ```powershell
 Push-Location crates/featherkit; cargo packager --release --formats nsis; Pop-Location
 ```
+
+## 同步上游更新
+
+本仓库保留 `upstream` 远程指向上游项目。运行以下脚本可自动拉取、合并并推送（需设置 `GITHUB_TOKEN` 或使用已配置的 Git 凭据）：
+
+```powershell
+$env:GITHUB_TOKEN = "你的 Token"
+.\scripts\sync-upstream.ps1
+```
+
+脚本默认使用合并方式；加 `-Rebase` 可改为变基（会强制推送，仅适用于个人独用分支）。
 
 ## 致谢与许可
 
