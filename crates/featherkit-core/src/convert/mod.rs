@@ -8,4 +8,5 @@ pub mod ip_cidr;
 pub mod json_toml;
 pub mod json_yaml;
 pub mod number_base;
+pub mod query_json;
 pub mod timestamp;

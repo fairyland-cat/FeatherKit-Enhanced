@@ -17,6 +17,8 @@ tool-ip-cidr = IP / CIDR Calculator
     .desc = Calculate IPv4/IPv6 subnets, address ranges, containment, and splits.
 tool-chmod = Chmod Calculator
     .desc = Convert Unix file permissions between checkboxes, octal, and symbolic modes.
+tool-query-to-json = Query to JSON
+    .desc = Convert GET query parameters from a URL or query string into a JSON object.
 
 # Encoders / Decoders
 tool-base64-text = Base64 Text
@@ -35,6 +37,8 @@ tool-cert-inspector = X.509 Certificate Inspector
     .desc = Inspect PEM/DER certificates: subject, issuer, SANs, validity, and fingerprints.
 tool-qr = QR Code Generator
     .desc = Generate crisp QR codes with configurable error correction and PNG export.
+tool-qr-template = QR Template Studio
+    .desc = Save templates with placeholders, decode screenshots, and auto-record generated codes offline.
 tool-escape = String Escape / Unescape
     .desc = Escape or unescape strings for JSON, C/JS, Unicode, and SQL.
 
@@ -408,6 +412,9 @@ md-empty = Start typing Markdown to see the live native preview.
 jpath-query = JSONPath Expression (RFC 9535)
 jpath-query-placeholder = e.g. $.store.book[*].author
 jpath-matches = { $count } matches
+jpath-suggest-title = Paths in this document
+jpath-suggest-empty = No matching paths. Enter valid JSON to see suggestions.
+jpath-suggest-expand = Show array indices instead of [*]
 
 # QR Code
 qr-content = Content
@@ -562,3 +569,48 @@ cb-palette-section = Single Color Simulation
 cb-palette-input = Test Color
 cb-palette-orig = Original HEX
 cb-palette-sim = Simulated HEX
+
+# Query to JSON
+queryjson-mode-auto = Auto
+queryjson-mode-url = Full URL
+queryjson-mode-raw = Query String
+
+# QR Template Studio
+qrt-templates = Template library
+qrt-templates-empty = No templates yet. Name the current text at the bottom of step 2 to save it as a template.
+qrt-template-save-caption = Save as template
+qrt-template-name-placeholder = New template name
+qrt-template-save = Save template
+qrt-template-delete = Delete
+qrt-template-delete-row = Delete this template
+qrt-template-saved = Template saved
+qrt-template-deleted = Template deleted
+qrt-template-select-placeholder = Search or select a template
+qrt-content = Template text
+qrt-content-hint = Use {"{"}{"{"}field{"}"}{"}"} placeholders, then fill in the values below.
+qrt-fields = Field values
+qrt-field-placeholder = Value
+qrt-settings = Generation options
+qrt-preview = QR preview
+qrt-preview-content = Encoded content
+qrt-copy-content = Copy
+qrt-history-hint = Saved automatically · keeps the latest { $max }
+qrt-history-clear = Clear history
+qrt-history-cleared = History cleared
+qrt-history = Generation history
+qrt-history-empty = No history yet. A record is added automatically once a code is generated.
+qrt-history-delete-row = Delete this record
+qrt-history-deleted = History record deleted
+qrt-decode-title = Decode screenshot
+qrt-decode-hint = Take a screenshot with your system tool, then paste it or open an image to read its QR content.
+qrt-decode-clipboard = Paste from clipboard
+qrt-decode-clipboard-empty = No image found on the clipboard. Take a screenshot first.
+qrt-decode-open = Open image
+qrt-decode-none = No QR code detected in the image.
+qrt-decode-applied = Content applied to editor
+qrt-step-template = Choose a template
+qrt-step-content = Fill in content
+qrt-step-options = Options and generate
+qrt-step-decode = Decode screenshot
+qrt-generate = Generate QR code
+qrt-template-count = { $count } saved · search by name

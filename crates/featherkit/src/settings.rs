@@ -11,6 +11,10 @@ use crate::theme::{DEFAULT_FONT_SIZE, DarkTheme, LightTheme};
 
 /// Maximum number of recently used tools retained.
 pub const MAX_RECENT_TOOLS: usize = 6;
+/// Maximum number of saved QR templates retained.
+pub const MAX_QR_TEMPLATES: usize = 50;
+/// Maximum number of QR generation-history entries retained.
+pub const MAX_QR_HISTORY: usize = 10;
 /// Maximum number of tool tabs kept open; opening another closes the oldest one.
 pub const MAX_OPEN_TABS: usize = 12;
 /// Default sidebar width in logical pixels.
@@ -37,6 +41,20 @@ impl From<AppearancePref> for Appearance {
             AppearancePref::Dark => Appearance::Dark,
         }
     }
+}
+
+/// A persisted QR template with its display name and `{{field}}` text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedQrTemplate {
+    pub name: String,
+    pub content: String,
+}
+
+/// A saved QR generation record: the resolved content that was encoded, plus a display label.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedQrHistory {
+    pub name: String,
+    pub content: String,
 }
 
 /// Persistent application settings stored in `%APPDATA%\FeatherKit\settings.toml`.
@@ -89,6 +107,10 @@ pub struct Settings {
     pub check_updates_on_startup: bool,
     /// Release version tag the user explicitly chose to skip during silent startup checks.
     pub skipped_version: Option<String>,
+    /// User-saved QR code templates (name + `{{field}}` text).
+    pub qr_templates: Vec<SavedQrTemplate>,
+    /// Saved QR generation history (display name + resolved content), newest first.
+    pub qr_history: Vec<SavedQrHistory>,
 }
 
 impl Default for Settings {
@@ -115,6 +137,8 @@ impl Default for Settings {
             collapsed_categories: Vec::new(),
             check_updates_on_startup: false,
             skipped_version: None,
+            qr_templates: Vec::new(),
+            qr_history: Vec::new(),
         }
     }
 }
@@ -187,6 +211,65 @@ impl Settings {
         {
             self.open_tab(id);
         }
+        let mut seen_templates = std::collections::HashSet::new();
+        self.qr_templates
+            .retain(|t| seen_templates.insert(t.name.clone()));
+        self.qr_templates.truncate(MAX_QR_TEMPLATES);
+        let mut seen_history = std::collections::HashSet::new();
+        self.qr_history
+            .retain(|h| seen_history.insert(h.name.clone()));
+        self.qr_history.truncate(MAX_QR_HISTORY);
+    }
+
+    /// Returns a saved QR template by name.
+    pub fn qr_template(&self, name: &str) -> Option<&SavedQrTemplate> {
+        self.qr_templates.iter().find(|t| t.name == name)
+    }
+
+    /// Adds or replaces a QR template by name, keeping the list capped.
+    pub fn save_qr_template(&mut self, name: String, content: String) {
+        if let Some(existing) = self.qr_templates.iter_mut().find(|t| t.name == name) {
+            existing.content = content;
+            return;
+        }
+        self.qr_templates.push(SavedQrTemplate { name, content });
+        if self.qr_templates.len() > MAX_QR_TEMPLATES {
+            self.qr_templates.remove(0);
+        }
+    }
+
+    /// Deletes a saved QR template by name. Returns `true` if one was removed.
+    pub fn delete_qr_template(&mut self, name: &str) -> bool {
+        if let Some(pos) = self.qr_templates.iter().position(|t| t.name == name) {
+            self.qr_templates.remove(pos);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Adds a QR history entry (newest first), replacing an existing entry with the same name.
+    pub fn save_qr_history(&mut self, name: String, content: String) {
+        self.qr_history.retain(|h| h.name != name);
+        self.qr_history.insert(0, SavedQrHistory { name, content });
+        if self.qr_history.len() > MAX_QR_HISTORY {
+            self.qr_history.truncate(MAX_QR_HISTORY);
+        }
+    }
+
+    /// Deletes a QR history entry by name. Returns `true` if one was removed.
+    pub fn delete_qr_history(&mut self, name: &str) -> bool {
+        if let Some(pos) = self.qr_history.iter().position(|h| h.name == name) {
+            self.qr_history.remove(pos);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Removes every QR history entry.
+    pub fn clear_qr_history(&mut self) {
+        self.qr_history.clear();
     }
 
     /// Returns whether the sidebar group for `cat` is folded.
@@ -470,6 +553,35 @@ mod tests {
         }
         assert_eq!(s.recent.len(), MAX_RECENT_TOOLS);
         assert_eq!(s.recent[0], ToolId::Cron);
+    }
+
+    #[test]
+    fn qr_history_is_newest_first_deduped_and_capped() {
+        let mut s = Settings::default();
+        s.save_qr_history("a".to_owned(), "content-a".to_owned());
+        s.save_qr_history("b".to_owned(), "content-b".to_owned());
+        assert_eq!(s.qr_history[0].name, "b");
+        // Re-saving the same name replaces in place at the front.
+        s.save_qr_history("a".to_owned(), "content-a2".to_owned());
+        assert_eq!(s.qr_history.len(), 2);
+        assert_eq!(s.qr_history[0].content, "content-a2");
+        assert_eq!(s.qr_history[1].name, "b");
+        assert!(s.delete_qr_history("a"));
+        assert!(!s.delete_qr_history("a"));
+
+        // Auto-recording keeps at most MAX_QR_HISTORY entries and drops the oldest.
+        let mut capped = Settings::default();
+        for i in 0..(MAX_QR_HISTORY + 4) {
+            capped.save_qr_history(format!("r{i}"), format!("content-{i}"));
+        }
+        assert_eq!(capped.qr_history.len(), MAX_QR_HISTORY);
+        assert_eq!(
+            capped.qr_history[0].name,
+            format!("r{}", MAX_QR_HISTORY + 3)
+        );
+        assert_eq!(capped.qr_history[MAX_QR_HISTORY - 1].name, "r4");
+        capped.clear_qr_history();
+        assert!(capped.qr_history.is_empty());
     }
 
     #[test]

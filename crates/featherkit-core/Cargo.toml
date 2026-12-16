@@ -38,5 +38,6 @@ similar = { version = "3", features = ["inline"] }
 pulldown-cmark = { version = "0.13", default-features = false }
 qrcode = { version = "0.15", default-features = false }
 png = "0.18"
+quircs = "0.10"
 num-bigint = "0.5"
 num-traits = "0.2"

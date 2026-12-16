@@ -9,5 +9,7 @@ pub mod html;
 pub mod jwt;
 mod jwt_asymmetric;
 pub mod qr;
+pub mod qr_decode;
+pub mod qr_template;
 pub mod url;
 pub mod x509;

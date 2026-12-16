@@ -411,6 +411,48 @@ fn capture_visual_audit_screenshots_if_requested() {
         },
     );
 
+    // QR template studio: wide two-column layout and narrow stacked layout.
+    let seed_qr_library = |app: &mut FeatherKit| {
+        app.settings_mut().qr_templates = vec![
+            featherkit::settings::SavedQrTemplate {
+                name: "产品详情".into(),
+                content: "https://shop.example.com/p/{{id}}?ref={{channel}}".into(),
+            },
+            featherkit::settings::SavedQrTemplate {
+                name: "会议签到".into(),
+                content: "https://meet.example.com/checkin?code={{code}}".into(),
+            },
+        ];
+        app.settings_mut().qr_history = (0..10)
+            .map(|i| featherkit::settings::SavedQrHistory {
+                name: format!("https://shop.example.com/p/{i}?ref=app"),
+                content: format!("https://shop.example.com/p/{i}?ref=app"),
+            })
+            .collect();
+    };
+    capture(
+        "12_qr_template_wide_light_zh.png",
+        1360.0,
+        900.0,
+        "zh-CN",
+        AppearancePref::Light,
+        &|app| {
+            app.set_page(Page::Tool(ToolId::QrTemplate));
+            seed_qr_library(app);
+        },
+    );
+    capture(
+        "13_qr_template_narrow_dark_zh.png",
+        880.0,
+        700.0,
+        "zh-CN",
+        AppearancePref::Dark,
+        &|app| {
+            app.set_page(Page::Tool(ToolId::QrTemplate));
+            seed_qr_library(app);
+        },
+    );
+
     // Interactive captures: hovered/scrolled sidebar scrollbar and overflowing hovered tabs
     // (driven on a fixed clock so fade/hover animations land cleanly).
     let capture_interactive = |name: &str,

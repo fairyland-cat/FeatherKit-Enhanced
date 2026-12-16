@@ -25,6 +25,8 @@ pub mod markdown;
 pub mod number_base;
 pub mod password;
 pub mod qr;
+pub mod qr_template;
+pub mod query_to_json;
 pub mod regex;
 pub mod sql_formatter;
 pub mod text_diff;
@@ -41,12 +43,34 @@ use cpui::Ui;
 use crate::registry::ToolId;
 use crate::settings::Settings;
 
+/// A deferred mutation to persistent settings requested by a tool during its `ui()` pass.
+///
+/// The shell applies it after drawing, so tools never need a mutable borrow of `Settings`.
+pub enum SettingsAction {
+    /// Adds or replaces a saved QR template.
+    SaveQrTemplate { name: String, content: String },
+    /// Deletes a saved QR template by name.
+    DeleteQrTemplate { name: String },
+    /// Adds or replaces a saved QR generation-history entry.
+    SaveQrHistory { name: String, content: String },
+    /// Deletes a saved QR history entry by name.
+    DeleteQrHistory { name: String },
+    /// Clears the whole QR generation history.
+    ClearQrHistory,
+}
+
 /// Context passed from the shell into every tool's [`Tool::ui`] call.
 pub struct ToolCx<'a> {
     /// Current user settings (read-only).
     pub settings: &'a Settings,
     /// Optional request to navigate to another tool and pass it text (e.g. JWT -> JSON Formatter).
     pub navigate: &'a mut Option<(ToolId, String)>,
+    /// Optional deferred settings mutation, applied by the shell after `ui()`.
+    pub settings_action: &'a mut Option<SettingsAction>,
+    /// Measured usable width of the tool's content pane, from the shell's body
+    /// layout. Tool-local width queries report the whole window instead, so tools
+    /// that need adaptive columns should use this value.
+    pub content_width: f32,
 }
 
 /// Interface implemented by every FeatherKit tool.
@@ -88,6 +112,8 @@ pub fn create(id: ToolId) -> Box<dyn Tool> {
         ToolId::Jwt => Box::new(jwt::JwtTool::default()),
         ToolId::CertInspector => Box::new(cert_inspector::CertInspectorTool::default()),
         ToolId::Qr => Box::new(qr::QrTool::default()),
+        ToolId::QrTemplate => Box::new(qr_template::QrTemplateTool::default()),
+        ToolId::QueryToJson => Box::new(query_to_json::QueryToJsonTool::default()),
         ToolId::Escape => Box::new(escape::EscapeTool::default()),
         ToolId::JsonFormatter => Box::new(json_formatter::JsonFormatterTool::default()),
         ToolId::SqlFormatter => Box::new(sql_formatter::SqlFormatterTool::default()),

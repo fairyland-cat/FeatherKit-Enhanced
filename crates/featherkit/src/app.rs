@@ -18,7 +18,7 @@ use crate::shell::{
     welcome, window_chrome,
 };
 use crate::theme::{self, ISLAND_GAP, RADIUS_CARD};
-use crate::tools::{self, Tool, ToolCx};
+use crate::tools::{self, SettingsAction, Tool, ToolCx};
 use crate::updater::{self, ApplyOutcome, UpdateEvent, UpdateManager};
 use crate::widgets;
 
@@ -58,9 +58,12 @@ pub struct FeatherKit {
     sidebar_w: f32,
     detect: home::DetectState,
     pending_nav: Option<(ToolId, String)>,
+    pending_settings_action: Option<SettingsAction>,
     pending_recent: Option<(ToolId, Instant)>,
     closed_tabs: Vec<ToolId>,
     tool_body_h: f32,
+    /// Cached measured width of the tool body content pane, used to size adaptive tool layouts.
+    tool_content_w: f32,
     updater: UpdateManager,
     first_frame: bool,
 }
@@ -104,9 +107,11 @@ impl FeatherKit {
             sidebar_w,
             detect: home::DetectState::default(),
             pending_nav: None,
+            pending_settings_action: None,
             pending_recent: None,
             closed_tabs: Vec::new(),
             tool_body_h: 0.0,
+            tool_content_w: 0.0,
             updater: UpdateManager::default(),
             first_frame: true,
         }
@@ -646,10 +651,13 @@ impl FeatherKit {
                             }
                             let settings_ref = &self.settings;
                             let nav_slot = &mut self.pending_nav;
+                            let action_slot = &mut self.pending_settings_action;
                             let tool = self.tools.entry(id).or_insert_with(|| tools::create(id));
                             let mut cx = ToolCx {
                                 settings: settings_ref,
                                 navigate: nav_slot,
+                                settings_action: action_slot,
+                                content_width: (self.tool_content_w - 2.0 * BODY_PAD_X).max(240.0),
                             };
                             ui.column().w_fill().gap(20).children(|ui| {
                                 ui.key(("tool", id), |ui| {
@@ -659,8 +667,13 @@ impl FeatherKit {
                         });
                 });
                 let new_body_h = body_resp.rect().h;
+                let new_body_w = body_resp.rect().w;
                 if new_body_h > 0.0 && (new_body_h - self.tool_body_h).abs() > 0.5 {
                     self.tool_body_h = new_body_h;
+                    ui.request_repaint();
+                }
+                if new_body_w > 0.0 && (new_body_w - self.tool_content_w).abs() > 0.5 {
+                    self.tool_content_w = new_body_w;
                     ui.request_repaint();
                 }
                 if body_resp.pressed() || body_resp.clicked() {
@@ -1065,6 +1078,28 @@ impl App for FeatherKit {
         // Cross-tool navigation requests
         if let Some((target_id, payload)) = self.pending_nav.take() {
             self.open_tool(target_id, Some(&payload));
+        }
+
+        // Deferred settings mutations requested by tools (e.g. QR template save/delete).
+        if let Some(action) = self.pending_settings_action.take() {
+            match action {
+                SettingsAction::SaveQrTemplate { name, content } => {
+                    self.settings.save_qr_template(name, content);
+                }
+                SettingsAction::DeleteQrTemplate { name } => {
+                    self.settings.delete_qr_template(&name);
+                }
+                SettingsAction::SaveQrHistory { name, content } => {
+                    self.settings.save_qr_history(name, content);
+                }
+                SettingsAction::DeleteQrHistory { name } => {
+                    self.settings.delete_qr_history(&name);
+                }
+                SettingsAction::ClearQrHistory => {
+                    self.settings.clear_qr_history();
+                }
+            }
+            self.settings_dirty = true;
         }
 
         // Settings panel

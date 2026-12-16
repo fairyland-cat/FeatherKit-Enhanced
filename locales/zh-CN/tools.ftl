@@ -17,6 +17,8 @@ tool-ip-cidr = IP / CIDR 子网计算
     .desc = 计算 IPv4/IPv6 网段范围、掩码、归属测试与子网拆分。
 tool-chmod = Chmod 权限计算
     .desc = 在勾选矩阵、八进制数字与 ls -l 符号权限之间实时互转。
+tool-query-to-json = Query 转 JSON
+    .desc = 将 URL 或查询字符串中的 GET 参数转换为 JSON 对象。
 
 # 编码 / 解码
 tool-base64-text = Base64 文本
@@ -35,6 +37,8 @@ tool-cert-inspector = X.509 证书解析
     .desc = 解析 PEM/DER 证书的主体、签发者、SAN、有效期与指纹。
 tool-qr = 二维码生成
     .desc = 生成可配置纠错等级与尺寸的二维码并导出 PNG。
+tool-qr-template = 二维码模板工作台
+    .desc = 保存占位符模板、截图解码，并自动记录生成过的二维码内容。
 tool-escape = 字符串转义
     .desc = 支持 JSON、C/JS、Unicode 与 SQL 风格的字符串转义与反转义。
 
@@ -408,6 +412,9 @@ md-empty = 在左侧输入 Markdown 即可查看实时原生渲染预览。
 jpath-query = JSONPath 表达式（RFC 9535）
 jpath-query-placeholder = 如 $.store.book[*].author
 jpath-matches = 共匹配 { $count } 项
+jpath-suggest-title = 当前文档中的路径
+jpath-suggest-empty = 没有匹配的路径。输入有效 JSON 后即可查看建议。
+jpath-suggest-expand = 显示数组下标而非 [*]
 
 # 二维码生成
 qr-content = 编码内容
@@ -562,3 +569,48 @@ cb-palette-section = 单色模拟对比
 cb-palette-input = 测试颜色
 cb-palette-orig = 原始 HEX
 cb-palette-sim = 模拟 HEX
+
+# Query 转 JSON
+queryjson-mode-auto = 自动
+queryjson-mode-url = 完整 URL
+queryjson-mode-raw = 查询字符串
+
+# 二维码模板工作台
+qrt-templates = 模板库
+qrt-templates-empty = 暂无模板。在第 2 步底部为当前文本命名并保存，即可复用为模板。
+qrt-template-save-caption = 保存为模板
+qrt-template-name-placeholder = 新模板名称
+qrt-template-save = 保存模板
+qrt-template-delete = 删除
+qrt-template-delete-row = 删除此模板
+qrt-template-saved = 模板已保存
+qrt-template-deleted = 模板已删除
+qrt-template-select-placeholder = 搜索或选择模板
+qrt-content = 模板文本
+qrt-content-hint = 使用双花括号字段作占位符，然后在下方填写对应的值。
+qrt-fields = 字段取值
+qrt-field-placeholder = 内容
+qrt-settings = 生成选项
+qrt-preview = 二维码预览
+qrt-preview-content = 实际编码内容
+qrt-copy-content = 复制
+qrt-history-hint = 自动保存 · 最多保留 { $max } 条
+qrt-history-clear = 清空历史
+qrt-history-cleared = 历史已清空
+qrt-history = 生成历史
+qrt-history-empty = 暂无历史。成功生成二维码后会自动记录，单击即可重新生成查看。
+qrt-history-delete-row = 删除此记录
+qrt-history-deleted = 历史记录已删除
+qrt-decode-title = 截图解码
+qrt-decode-hint = 用系统截图工具截取二维码，然后粘贴或打开图片即可读取其内容。
+qrt-decode-clipboard = 从剪贴板粘贴
+qrt-decode-clipboard-empty = 剪贴板中没有图片，请先截图。
+qrt-decode-open = 打开图片
+qrt-decode-none = 未在图片中检测到二维码。
+qrt-decode-applied = 内容已填入编辑器
+qrt-step-template = 选择模板
+qrt-step-content = 填写内容
+qrt-step-options = 选项与生成
+qrt-step-decode = 截图解码
+qrt-generate = 生成二维码
+qrt-template-count = 已保存 { $count } 个 · 可按名称搜索

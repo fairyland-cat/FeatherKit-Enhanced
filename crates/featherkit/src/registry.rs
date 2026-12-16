@@ -18,6 +18,8 @@ pub enum ToolId {
     Cron,
     IpCidr,
     Chmod,
+    QueryToJson,
+    QrTemplate,
     // Encoders / Decoders
     Base64Text,
     Base64Image,
@@ -63,6 +65,8 @@ impl ToolId {
             Self::Cron => "cron",
             Self::IpCidr => "ip-cidr",
             Self::Chmod => "chmod",
+            Self::QueryToJson => "query-to-json",
+            Self::QrTemplate => "qr-template",
             Self::Base64Text => "base64-text",
             Self::Base64Image => "base64-image",
             Self::Url => "url",
@@ -235,6 +239,32 @@ pub const TOOLS: &[ToolMeta] = &[
             "755",
             "644",
             "权限",
+        ],
+    },
+    ToolMeta {
+        id: ToolId::QueryToJson,
+        category: Category::Converters,
+        icon: IconName::Braces,
+        name_id: "tool-query-to-json",
+        desc_id: "tool-query-to-json.desc",
+        keywords: &[
+            "query", "param", "params", "get", "url", "search", "查询", "参数",
+        ],
+    },
+    ToolMeta {
+        id: ToolId::QrTemplate,
+        category: Category::Encoders,
+        icon: IconName::Tag,
+        name_id: "tool-qr-template",
+        desc_id: "tool-qr-template.desc",
+        keywords: &[
+            "qr",
+            "qrcode",
+            "template",
+            "batch",
+            "label",
+            "二维码",
+            "模板",
         ],
     },
     // Encoders / Decoders
@@ -577,7 +607,7 @@ mod tests {
             assert_eq!(ToolId::from_key(item.id.key()), Some(item.id));
             assert_eq!(meta(item.id).id, item.id);
         }
-        assert_eq!(TOOLS.len(), 33);
+        assert_eq!(TOOLS.len(), 35);
     }
 
     #[test]
