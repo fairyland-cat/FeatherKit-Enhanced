@@ -6,8 +6,7 @@ use std::time::Duration;
 
 use cpui::Rect;
 
-use crate::app::Page;
-use crate::registry::ToolId;
+use crate::app::{Page, TabKey};
 
 use super::motion::{
     Clock, EXIT_FADE, SCROLL_GLIDE, ScrollGlide, TAB_GAP, TAB_SLIDE, TabGhost, TabSlide,
@@ -27,7 +26,7 @@ const WHEEL_GLIDE_THRESHOLD: f32 = 24.0;
 /// Active press/drag tracking for a tool tab.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct TabDrag {
-    pub(super) tool: ToolId,
+    pub(super) tool: TabKey,
     /// Pointer X minus the grabbed tab's left edge at press time.
     pub(super) grab: f32,
     /// Pointer position when the press began.
@@ -52,7 +51,7 @@ pub(super) struct TabBarState {
     pub(super) content_w: f32,
     pub(super) overflow: bool,
     pub(super) hovered: Option<Page>,
-    pub(super) hovered_close: Option<ToolId>,
+    pub(super) hovered_close: Option<TabKey>,
     pub(super) hovered_plus: bool,
     pub(super) hovered_list: bool,
     pub(super) list_open: bool,
@@ -61,20 +60,20 @@ pub(super) struct TabBarState {
     pub(super) drag: Option<TabDrag>,
     pub(super) slides: Vec<TabSlide>,
     pub(super) closing: Vec<TabGhost>,
-    pub(super) opening: Vec<(ToolId, Clock)>,
+    pub(super) opening: Vec<(TabKey, Clock)>,
     /// Previous pass's open tabs and rendered widths, used to detect single-tab open/close.
-    pub(super) known: Option<Vec<(ToolId, f32)>>,
-    pub(super) last_active: Option<ToolId>,
+    pub(super) known: Option<Vec<(TabKey, f32)>>,
+    pub(super) last_active: Option<TabKey>,
     /// Temporarily locks the width of a tab sliding into a mouse-closed slot so consecutive
     /// clicks on `×` or middle-clicks hit the next tab without moving the mouse.
     pub(super) width_lock: Option<(usize, f32)>,
     pub(super) pending_width_lock: Option<(usize, f32)>,
     /// Multi-selected tabs (`Ctrl+Click` / `Shift+Click`, Winc `TabBar::marked`).
-    pub(super) marked: Vec<ToolId>,
+    pub(super) marked: Vec<TabKey>,
     /// Anchor tab for `Shift+Click` range selection.
-    pub(super) anchor: Option<ToolId>,
+    pub(super) anchor: Option<TabKey>,
     /// Tab under the pointer when the middle mouse button went down.
-    pub(super) middle_pressed: Option<ToolId>,
+    pub(super) middle_pressed: Option<TabKey>,
     pub(super) last_time: Duration,
 }
 
@@ -103,7 +102,7 @@ impl TabBarState {
     }
 
     /// Returns the active tab selection in display order (Winc `App::tab_selection`).
-    pub(super) fn selection(&self, tabs: &[ToolId], page: Page) -> Vec<ToolId> {
+    pub(super) fn selection(&self, tabs: &[TabKey], page: Page) -> Vec<TabKey> {
         let active = match page {
             Page::Tool(id) => Some(id),
             Page::Home => None,
@@ -122,9 +121,9 @@ impl TabBarState {
     /// Returns the page that should become active.
     pub(super) fn toggle_selected(
         &mut self,
-        tabs: &[ToolId],
+        tabs: &[TabKey],
         page: Page,
-        target: ToolId,
+        target: TabKey,
     ) -> Option<Page> {
         if !tabs.contains(&target) {
             return None;
@@ -153,9 +152,9 @@ impl TabBarState {
     /// Winc `select_tab_range`).
     pub(super) fn select_range(
         &mut self,
-        tabs: &[ToolId],
+        tabs: &[TabKey],
         page: Page,
-        target: ToolId,
+        target: TabKey,
     ) -> Option<Page> {
         let to = tabs.iter().position(|&id| id == target)?;
         let active_idx = match page {
@@ -173,7 +172,7 @@ impl TabBarState {
     }
 
     /// Starts (or smoothly chains) a slide animation moving `id` from `from` px offset to `0`.
-    pub(super) fn slide_tab(&mut self, id: ToolId, from: f32, now: Duration, animate: bool) {
+    pub(super) fn slide_tab(&mut self, id: TabKey, from: f32, now: Duration, animate: bool) {
         let total = from + self.tab_slide(id, now);
         self.slides.retain(|s| s.id != id);
         if animate && total.abs() > 0.5 {
@@ -186,7 +185,7 @@ impl TabBarState {
     }
 
     /// Current horizontal slide offset of `id` in logical pixels.
-    pub(super) fn tab_slide(&self, id: ToolId, now: Duration) -> f32 {
+    pub(super) fn tab_slide(&self, id: TabKey, now: Duration) -> f32 {
         self.slides
             .iter()
             .find(|s| s.id == id)
@@ -194,7 +193,7 @@ impl TabBarState {
     }
 
     /// Current open-grow ratio (`0.0..=1.0`) of `id`.
-    pub(super) fn tab_grow(&self, id: ToolId, now: Duration) -> f32 {
+    pub(super) fn tab_grow(&self, id: TabKey, now: Duration) -> f32 {
         self.opening
             .iter()
             .find(|(o, _)| *o == id)
@@ -203,16 +202,16 @@ impl TabBarState {
 
     /// Detects single-tab opens and closes compared to the previous pass and starts Winc-style
     /// open-grow and close-ghost/collapse animations.
-    pub(super) fn detect_tab_changes(&mut self, tabs: &[ToolId], now: Duration, animate: bool) {
+    pub(super) fn detect_tab_changes(&mut self, tabs: &[TabKey], now: Duration, animate: bool) {
         let pending_lock = self.pending_width_lock.take();
         if let Some(prev) = &self.known {
-            let prev_ids: Vec<ToolId> = prev.iter().map(|&(id, _)| id).collect();
-            let added: Vec<ToolId> = tabs
+            let prev_ids: Vec<TabKey> = prev.iter().map(|&(id, _)| id).collect();
+            let added: Vec<TabKey> = tabs
                 .iter()
                 .copied()
                 .filter(|id| !prev_ids.contains(id))
                 .collect();
-            let removed: Vec<ToolId> = prev_ids
+            let removed: Vec<TabKey> = prev_ids
                 .iter()
                 .copied()
                 .filter(|id| !tabs.contains(id))
@@ -283,7 +282,7 @@ impl TabBarState {
     /// smoothly back to their natural widths.
     pub(super) fn release_width_lock(
         &mut self,
-        tabs: &[ToolId],
+        tabs: &[TabKey],
         locked_widths: &[f32],
         natural_widths: &[f32],
         now: Duration,
@@ -370,7 +369,7 @@ impl TabBarState {
     }
 
     /// Tabs moving together during `drag` (either the active multi-selection or just `drag.tool`).
-    pub(super) fn dragged_block(&self, tabs: &[ToolId], page: Page, drag: TabDrag) -> Vec<ToolId> {
+    pub(super) fn dragged_block(&self, tabs: &[TabKey], page: Page, drag: TabDrag) -> Vec<TabKey> {
         if drag.grouped {
             let selection = self.selection(tabs, page);
             if selection.contains(&drag.tool) {
@@ -384,10 +383,10 @@ impl TabBarState {
     /// into place (Winc `gather_tab_group`). Returns `true` if the order changed.
     pub(super) fn gather_tab_group(
         &mut self,
-        order: &mut [ToolId],
+        order: &mut [TabKey],
         widths: &mut [f32],
         page: Page,
-        drag_id: ToolId,
+        drag_id: TabKey,
         now: Duration,
         animate: bool,
     ) -> bool {
@@ -398,10 +397,10 @@ impl TabBarState {
         if group.len() <= 1 || !group.contains(&drag_id) {
             return false;
         }
-        let before: Vec<(ToolId, f32)> = (0..order.len())
+        let before: Vec<(TabKey, f32)> = (0..order.len())
             .map(|i| (order[i], tab_slot(widths, i)))
             .collect();
-        let mut target_order: Vec<ToolId> = before
+        let mut target_order: Vec<TabKey> = before
             .iter()
             .map(|&(id, _)| id)
             .filter(|id| *id == drag_id || !group.contains(id))
@@ -439,7 +438,7 @@ impl TabBarState {
     /// Contiguous `(lo, hi)` index range of the dragged tab (or gathered multi-select block).
     pub(super) fn dragged_block_range(
         &self,
-        order: &[ToolId],
+        order: &[TabKey],
         page: Page,
         drag: TabDrag,
         index: usize,
@@ -492,7 +491,7 @@ impl TabBarState {
     /// `order` changed.
     pub(super) fn reorder_dragged_tab(
         &mut self,
-        order: &mut [ToolId],
+        order: &mut [TabKey],
         widths: &mut [f32],
         page: Page,
         pointer_x: f32,
@@ -605,6 +604,7 @@ fn move_in_slice<T: Copy>(slice: &mut [T], from: usize, to: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::registry::ToolId;
 
     fn state_for_strip(view_w: f32) -> TabBarState {
         TabBarState {
@@ -617,12 +617,16 @@ mod tests {
     #[test]
     fn drag_reorders_across_multiple_neighbors_in_one_frame_without_bounce() {
         let mut s = state_for_strip(600.0);
-        let mut order = vec![ToolId::Hash, ToolId::Uuid, ToolId::Jwt];
+        let mut order = vec![
+            TabKey::from(ToolId::Hash),
+            TabKey::from(ToolId::Uuid),
+            TabKey::from(ToolId::Jwt),
+        ];
         let mut widths = vec![100.0, 100.0, 100.0];
         let now = Duration::from_millis(100);
         // Grab tab 0 (Hash, 0..100) at local x=50 (screen x=150).
         s.drag = Some(TabDrag {
-            tool: ToolId::Hash,
+            tool: TabKey::from(ToolId::Hash),
             grab: 50.0,
             start: (150.0, 60.0),
             last_x: 150.0,
@@ -635,55 +639,93 @@ mod tests {
         let changed = s.reorder_dragged_tab(
             &mut order,
             &mut widths,
-            Page::Tool(ToolId::Hash),
+            Page::Tool(TabKey::from(ToolId::Hash)),
             360.0,
             now,
             true,
         );
         assert!(changed);
-        assert_eq!(order, vec![ToolId::Uuid, ToolId::Jwt, ToolId::Hash]);
-        assert!((s.tab_slide(ToolId::Uuid, now) - 104.0).abs() < 0.5);
-        assert!((s.tab_slide(ToolId::Jwt, now) - 104.0).abs() < 0.5);
+        assert_eq!(
+            order,
+            vec![
+                TabKey::from(ToolId::Uuid),
+                TabKey::from(ToolId::Jwt),
+                TabKey::from(ToolId::Hash)
+            ]
+        );
+        assert!((s.tab_slide(TabKey::from(ToolId::Uuid), now) - 104.0).abs() < 0.5);
+        assert!((s.tab_slide(TabKey::from(ToolId::Jwt), now) - 104.0).abs() < 0.5);
 
         // Staying near the boundary does not oscillate back.
         let bounced = s.reorder_dragged_tab(
             &mut order,
             &mut widths,
-            Page::Tool(ToolId::Hash),
+            Page::Tool(TabKey::from(ToolId::Hash)),
             355.0,
             now,
             true,
         );
         assert!(!bounced);
-        assert_eq!(order, vec![ToolId::Uuid, ToolId::Jwt, ToolId::Hash]);
+        assert_eq!(
+            order,
+            vec![
+                TabKey::from(ToolId::Uuid),
+                TabKey::from(ToolId::Jwt),
+                TabKey::from(ToolId::Hash)
+            ]
+        );
     }
 
     #[test]
     fn multi_select_gathers_and_moves_as_contiguous_block() {
         let mut s = state_for_strip(600.0);
-        let mut order = vec![ToolId::Hash, ToolId::Uuid, ToolId::Jwt, ToolId::Url];
+        let mut order = vec![
+            TabKey::from(ToolId::Hash),
+            TabKey::from(ToolId::Uuid),
+            TabKey::from(ToolId::Jwt),
+            TabKey::from(ToolId::Url),
+        ];
         let mut widths = vec![100.0, 100.0, 100.0, 100.0];
         let now = Duration::from_millis(200);
 
         // Select Hash (active) and Jwt via Ctrl+Click.
         let page = s
-            .toggle_selected(&order, Page::Tool(ToolId::Hash), ToolId::Jwt)
+            .toggle_selected(
+                &order,
+                Page::Tool(TabKey::from(ToolId::Hash)),
+                TabKey::from(ToolId::Jwt),
+            )
             .unwrap();
-        assert_eq!(page, Page::Tool(ToolId::Jwt));
-        assert_eq!(s.selection(&order, page), vec![ToolId::Hash, ToolId::Jwt]);
+        assert_eq!(page, Page::Tool(TabKey::from(ToolId::Jwt)));
+        assert_eq!(
+            s.selection(&order, page),
+            vec![TabKey::from(ToolId::Hash), TabKey::from(ToolId::Jwt)]
+        );
 
         // Gather around Jwt: Hash slides right next to Jwt, Uuid slides left.
-        assert!(s.gather_tab_group(&mut order, &mut widths, page, ToolId::Jwt, now, true));
+        assert!(s.gather_tab_group(
+            &mut order,
+            &mut widths,
+            page,
+            TabKey::from(ToolId::Jwt),
+            now,
+            true
+        ));
         assert_eq!(
             order,
-            vec![ToolId::Uuid, ToolId::Hash, ToolId::Jwt, ToolId::Url]
+            vec![
+                TabKey::from(ToolId::Uuid),
+                TabKey::from(ToolId::Hash),
+                TabKey::from(ToolId::Jwt),
+                TabKey::from(ToolId::Url)
+            ]
         );
-        assert!(s.tab_slide(ToolId::Uuid, now) > 50.0);
-        assert!(s.tab_slide(ToolId::Hash, now) < -50.0);
+        assert!(s.tab_slide(TabKey::from(ToolId::Uuid), now) > 50.0);
+        assert!(s.tab_slide(TabKey::from(ToolId::Hash), now) < -50.0);
 
         // Drag the gathered block (Hash + Jwt) past Url's center (354).
         s.drag = Some(TabDrag {
-            tool: ToolId::Jwt,
+            tool: TabKey::from(ToolId::Jwt),
             grab: 50.0,
             start: (358.0, 60.0),
             last_x: 358.0,
@@ -693,7 +735,12 @@ mod tests {
         assert!(s.reorder_dragged_tab(&mut order, &mut widths, page, 450.0, now, true));
         assert_eq!(
             order,
-            vec![ToolId::Uuid, ToolId::Url, ToolId::Hash, ToolId::Jwt]
+            vec![
+                TabKey::from(ToolId::Uuid),
+                TabKey::from(ToolId::Url),
+                TabKey::from(ToolId::Hash),
+                TabKey::from(ToolId::Jwt)
+            ]
         );
     }
 
@@ -703,7 +750,7 @@ mod tests {
         s.overflow = true;
         s.tabs_visual_w = 600.0;
         s.drag = Some(TabDrag {
-            tool: ToolId::Hash,
+            tool: TabKey::from(ToolId::Hash),
             grab: 40.0,
             start: (140.0, 60.0),
             last_x: 395.0,
@@ -721,22 +768,36 @@ mod tests {
     fn detect_tab_changes_triggers_open_grow_and_close_ghost_with_width_lock() {
         let mut s = TabBarState::default();
         let t0 = Duration::from_millis(100);
-        s.known = Some(vec![(ToolId::Hash, 140.0), (ToolId::Uuid, 100.0)]);
-        s.last_active = Some(ToolId::Hash);
+        s.known = Some(vec![
+            (TabKey::from(ToolId::Hash), 140.0),
+            (TabKey::from(ToolId::Uuid), 100.0),
+        ]);
+        s.last_active = Some(TabKey::from(ToolId::Hash));
 
         // Adding one tab starts open-grow animation.
-        s.detect_tab_changes(&[ToolId::Hash, ToolId::Uuid, ToolId::Jwt], t0, true);
+        s.detect_tab_changes(
+            &[
+                TabKey::from(ToolId::Hash),
+                TabKey::from(ToolId::Uuid),
+                TabKey::from(ToolId::Jwt),
+            ],
+            t0,
+            true,
+        );
         assert_eq!(s.opening.len(), 1);
-        assert_eq!(s.tab_grow(ToolId::Jwt, t0), 0.0);
-        assert_eq!(s.tab_grow(ToolId::Jwt, t0 + TAB_SLIDE), 1.0);
+        assert_eq!(s.tab_grow(TabKey::from(ToolId::Jwt), t0), 0.0);
+        assert_eq!(s.tab_grow(TabKey::from(ToolId::Jwt), t0 + TAB_SLIDE), 1.0);
 
         // Mouse-closing tab 0 spawns ghost + width lock + right-neighbor slide.
-        s.known = Some(vec![(ToolId::Hash, 140.0), (ToolId::Uuid, 100.0)]);
+        s.known = Some(vec![
+            (TabKey::from(ToolId::Hash), 140.0),
+            (TabKey::from(ToolId::Uuid), 100.0),
+        ]);
         s.pending_width_lock = Some((0, 140.0));
-        s.detect_tab_changes(&[ToolId::Uuid], t0, true);
+        s.detect_tab_changes(&[TabKey::from(ToolId::Uuid)], t0, true);
         assert_eq!(s.width_lock, Some((0, 140.0)));
         assert_eq!(s.closing.len(), 1);
-        assert_eq!(s.closing[0].id, ToolId::Hash);
-        assert!((s.tab_slide(ToolId::Uuid, t0) - 144.0).abs() < 0.5);
+        assert_eq!(s.closing[0].id, TabKey::from(ToolId::Hash));
+        assert!((s.tab_slide(TabKey::from(ToolId::Uuid), t0) - 144.0).abs() < 0.5);
     }
 }

@@ -4,6 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use cpui::{Appearance, Context, Offscreen, Theme};
+use featherkit::TabKey;
 use featherkit::actions;
 use featherkit::registry::{TOOLS, ToolId};
 use featherkit::settings::AppearancePref;
@@ -90,7 +91,7 @@ fn render_all_pages(width: f32, height: f32, appearance: AppearancePref, collaps
 
     // Every registered tool (each opens a tab; the oldest tabs are closed past the cap)
     for meta in TOOLS {
-        app.set_page(Page::Tool(meta.id));
+        app.set_page(Page::Tool(meta.id.into()));
         for _ in 0..3 {
             ctx.frame(&mut target, &mut app);
         }
@@ -437,7 +438,7 @@ fn capture_visual_audit_screenshots_if_requested() {
         "zh-CN",
         AppearancePref::Light,
         &|app| {
-            app.set_page(Page::Tool(ToolId::QrTemplate));
+            app.set_page(Page::Tool(TabKey::from(ToolId::QrTemplate)));
             seed_qr_library(app);
         },
     );
@@ -448,7 +449,7 @@ fn capture_visual_audit_screenshots_if_requested() {
         "zh-CN",
         AppearancePref::Dark,
         &|app| {
-            app.set_page(Page::Tool(ToolId::QrTemplate));
+            app.set_page(Page::Tool(TabKey::from(ToolId::QrTemplate)));
             seed_qr_library(app);
         },
     );
@@ -546,9 +547,9 @@ fn capture_visual_audit_screenshots_if_requested() {
                     ToolId::JsonFormatter,
                     ToolId::Regex,
                 ] {
-                    app.set_page(Page::Tool(id));
+                    app.set_page(Page::Tool(id.into()));
                 }
-                app.set_page(Page::Tool(ToolId::Base64Text));
+                app.set_page(Page::Tool(TabKey::from(ToolId::Base64Text)));
             },
             &|ctx, target, app, now| {
                 // Scroll slightly so both left and right 24 px overflow fades are active, then
@@ -586,9 +587,9 @@ fn capture_visual_audit_screenshots_if_requested() {
                     ToolId::Url,
                     ToolId::Jwt,
                 ] {
-                    app.set_page(Page::Tool(id));
+                    app.set_page(Page::Tool(id.into()));
                 }
-                app.set_page(Page::Tool(ToolId::Timestamp));
+                app.set_page(Page::Tool(TabKey::from(ToolId::Timestamp)));
             },
             &|ctx, target, app, now| {
                 // Grab the second tab (Timestamp) and lift-drag it halfway over the third tab.
@@ -658,7 +659,7 @@ fn capture_visual_audit_screenshots_if_requested() {
             };
             let name = format!("tools/{}_{tag}.png", meta.id.key());
             capture(&name, 1200.0, 780.0, "zh-CN", pref, &|app| {
-                app.set_page(Page::Tool(meta.id));
+                app.set_page(Page::Tool(meta.id.into()));
             });
         }
     }
@@ -714,7 +715,7 @@ fn capture_readme_screenshots_if_requested() {
     }
 
     capture("json-light.png", AppearancePref::Light, &|app| {
-        app.set_page(Page::Tool(ToolId::Timestamp));
+        app.set_page(Page::Tool(TabKey::from(ToolId::Timestamp)));
         app.open_tool_with_text(
             ToolId::JsonFormatter,
             r#"{"app":"FeatherKit","version":"0.2.0","ui":"CPUI","offline":true,"themes":["晴昼","宣纸","夜航","远山"]}"#,
@@ -731,14 +732,14 @@ fn capture_readme_screenshots_if_requested() {
     .expect("sample jwt");
 
     capture("jwt-dark.png", AppearancePref::Dark, &|app| {
-        app.set_page(Page::Tool(ToolId::Timestamp));
-        app.set_page(Page::Tool(ToolId::Hash));
+        app.set_page(Page::Tool(TabKey::from(ToolId::Timestamp)));
+        app.set_page(Page::Tool(TabKey::from(ToolId::Hash)));
         app.open_tool_with_text(ToolId::Jwt, &sample_jwt);
     });
 
     capture("color-dark.png", AppearancePref::Dark, &|app| {
-        app.set_page(Page::Tool(ToolId::JsonFormatter));
-        app.set_page(Page::Tool(ToolId::Color));
+        app.set_page(Page::Tool(TabKey::from(ToolId::JsonFormatter)));
+        app.set_page(Page::Tool(TabKey::from(ToolId::Color)));
     });
 
     capture("settings-light.png", AppearancePref::Light, &|app| {

@@ -11,4 +11,4 @@ pub mod tools;
 pub mod updater;
 pub mod widgets;
 
-pub use app::{FeatherKit, Page};
+pub use app::{FeatherKit, Page, TabKey};

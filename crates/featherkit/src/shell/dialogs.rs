@@ -38,6 +38,13 @@ fn empty_query_order(recent: &[ToolId], favorites: &[ToolId]) -> Vec<(ToolId, Or
     out
 }
 
+/// A tool chosen in the Ctrl+K palette. `new_tab` is true for Ctrl+Enter / Ctrl+Click.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuickSearchChoice {
+    pub tool: ToolId,
+    pub new_tab: bool,
+}
+
 /// State for the Ctrl+K quick search palette.
 #[derive(Default)]
 pub struct QuickSearchState {
@@ -62,13 +69,14 @@ const PALETTE_TOP: f32 = 56.0;
 /// Height of a result row.
 const ROW_H: f32 = 36.0;
 
-/// Renders the Ctrl+K Quick Search palette; returns `Some(ToolId)` when the user picks a tool.
+/// Renders the Ctrl+K Quick Search palette; returns the chosen tool and whether it should be
+/// opened in a fresh tab (Ctrl+Enter or Ctrl+Click).
 pub fn quick_search_dialog(
     ui: &mut Ui<'_>,
     state: &mut QuickSearchState,
     settings: &Settings,
-) -> Option<ToolId> {
-    let mut chosen: Option<ToolId> = None;
+) -> Option<QuickSearchChoice> {
+    let mut chosen: Option<QuickSearchChoice> = None;
     let spec = ModalSpec {
         width: PALETTE_W,
         height: None,
@@ -116,7 +124,10 @@ pub fn quick_search_dialog(
                 state.selected = state.selected.min(results.len() - 1);
 
                 if input_resp.submitted() || ui.key_pressed(Key::Enter) {
-                    chosen = Some(results[state.selected].0);
+                    chosen = Some(QuickSearchChoice {
+                        tool: results[state.selected].0,
+                        new_tab: ui.input().command,
+                    });
                 }
             }
 
@@ -175,7 +186,10 @@ pub fn quick_search_dialog(
                         ui.set_cursor(CursorIcon::Pointer);
                     }
                     if resp.clicked() {
-                        chosen = Some(id);
+                        chosen = Some(QuickSearchChoice {
+                            tool: id,
+                            new_tab: ui.input().command,
+                        });
                     }
                 });
             }
@@ -191,6 +205,7 @@ pub fn quick_search_dialog(
                 .children(|ui| {
                     hint(ui, "↑↓", t!("app-search-hint-nav"));
                     hint(ui, "Enter", t!("app-search-hint-open"));
+                    hint(ui, "Ctrl+↵", t!("app-search-hint-new-tab"));
                     hint(ui, "Esc", t!("app-search-hint-close"));
                 });
         });

@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use cpui::{Appearance, Context, Key, Offscreen, Shortcut};
+use featherkit::TabKey;
 use featherkit::registry::ToolId;
 use featherkit::settings::DEFAULT_SIDEBAR_WIDTH;
 use featherkit::{FeatherKit, Page, actions, i18n, theme};
@@ -102,7 +103,7 @@ fn quick_search_opens_the_chosen_tool_in_a_tab() {
     h.key(Key::Enter);
     h.frames(2);
     assert!(!h.app.is_quick_search_open());
-    assert_eq!(h.app.page(), Page::Tool(ToolId::Jwt));
+    assert_eq!(h.app.page(), Page::Tool(TabKey::from(ToolId::Jwt)));
     assert_eq!(h.app.settings().open_tabs, vec![ToolId::Jwt]);
 
     h.shortcut("ctrl-k");
@@ -110,6 +111,49 @@ fn quick_search_opens_the_chosen_tool_in_a_tab() {
     h.key(Key::Escape);
     h.frames(4);
     assert!(!h.app.is_quick_search_open());
+}
+
+#[test]
+fn same_tool_can_open_multiple_independent_tabs() {
+    let mut h = Harness::new();
+    let first = h
+        .app
+        .open_tool_in_new_tab(ToolId::JsonFormatter, r#"{"a":1}"#);
+    let second = h
+        .app
+        .open_tool_in_new_tab(ToolId::JsonFormatter, r#"{"b":2}"#);
+    h.frames(2);
+
+    assert_eq!(first, TabKey::primary(ToolId::JsonFormatter));
+    assert_eq!(second.seq, 1);
+    assert_eq!(h.app.settings().open_tabs.len(), 2);
+    assert_eq!(h.app.page(), Page::Tool(second));
+
+    // Both instances take part in tab cycling as independent slots.
+    h.shortcut("ctrl-tab");
+    assert_eq!(h.app.page(), Page::Home);
+    h.shortcut("ctrl-shift-tab");
+    assert_eq!(h.app.page(), Page::Tool(second));
+    h.shortcut("ctrl-shift-tab");
+    assert_eq!(h.app.page(), Page::Tool(first));
+    assert_eq!(h.app.settings().open_tabs, vec![first, second]);
+}
+
+#[test]
+fn quick_search_ctrl_enter_opens_a_new_instance() {
+    let mut h = Harness::new();
+    h.app.open_tool_with_text(ToolId::Hash, "first");
+    h.frames(2);
+    h.shortcut("ctrl-k");
+    h.frames(2);
+    h.ctx.input.text.push_str("hash");
+    h.frames(2);
+    h.ctx.input.command = true;
+    h.key(Key::Enter);
+    h.frames(2);
+
+    assert_eq!(h.app.settings().open_tabs.len(), 2);
+    assert_eq!(h.app.page(), Page::Tool(TabKey::new(ToolId::Hash, 1)));
 }
 
 #[test]
@@ -123,10 +167,10 @@ fn tab_shortcuts_cycle_and_close_tabs() {
     h.shortcut("ctrl-tab");
     assert_eq!(h.app.page(), Page::Home);
     h.shortcut("ctrl-shift-tab");
-    assert_eq!(h.app.page(), Page::Tool(ToolId::Uuid));
+    assert_eq!(h.app.page(), Page::Tool(TabKey::from(ToolId::Uuid)));
 
     h.shortcut("ctrl-w");
-    assert_eq!(h.app.page(), Page::Tool(ToolId::Hash));
+    assert_eq!(h.app.page(), Page::Tool(TabKey::from(ToolId::Hash)));
     assert_eq!(h.app.settings().open_tabs, vec![ToolId::Hash]);
     h.shortcut("ctrl-w");
     assert_eq!(h.app.page(), Page::Home);
@@ -186,12 +230,12 @@ fn tab_bar_plus_opens_quick_search_and_close_button_closes_tab() {
     h.app.open_tool_with_text(ToolId::Hash, "a");
     h.app.open_tool_with_text(ToolId::Uuid, "");
     h.frames(3);
-    assert_eq!(h.app.page(), Page::Tool(ToolId::Uuid));
+    assert_eq!(h.app.page(), Page::Tool(TabKey::from(ToolId::Uuid)));
 
     // Click on the first tab (Hash) icon/label area to switch back to it.
     h.click(330.0, 60.0);
     h.frames(2);
-    assert_eq!(h.app.page(), Page::Tool(ToolId::Hash));
+    assert_eq!(h.app.page(), Page::Tool(TabKey::from(ToolId::Hash)));
 }
 
 #[test]
@@ -207,17 +251,17 @@ fn tab_number_shortcuts_and_reopen_closed_tab() {
     );
 
     h.shortcut("ctrl-1");
-    assert_eq!(h.app.page(), Page::Tool(ToolId::Hash));
+    assert_eq!(h.app.page(), Page::Tool(TabKey::from(ToolId::Hash)));
     h.shortcut("ctrl-2");
-    assert_eq!(h.app.page(), Page::Tool(ToolId::Uuid));
+    assert_eq!(h.app.page(), Page::Tool(TabKey::from(ToolId::Uuid)));
     h.shortcut("ctrl-9");
-    assert_eq!(h.app.page(), Page::Tool(ToolId::Jwt));
+    assert_eq!(h.app.page(), Page::Tool(TabKey::from(ToolId::Jwt)));
 
     // Close active tab (Jwt), then reopen it via Ctrl+Shift+R.
     h.shortcut("ctrl-w");
     assert_eq!(h.app.settings().open_tabs, vec![ToolId::Hash, ToolId::Uuid]);
     h.shortcut("ctrl-shift-r");
-    assert_eq!(h.app.page(), Page::Tool(ToolId::Jwt));
+    assert_eq!(h.app.page(), Page::Tool(TabKey::from(ToolId::Jwt)));
     assert_eq!(
         h.app.settings().open_tabs,
         vec![ToolId::Hash, ToolId::Uuid, ToolId::Jwt]
@@ -253,7 +297,7 @@ fn tab_middle_click_closes_hovered_tab() {
     h.ctx.input.middle_down = false;
     h.frames(2);
     assert_eq!(h.app.settings().open_tabs, vec![ToolId::Uuid]);
-    assert_eq!(h.app.page(), Page::Tool(ToolId::Uuid));
+    assert_eq!(h.app.page(), Page::Tool(TabKey::from(ToolId::Uuid)));
 }
 
 #[test]
@@ -287,7 +331,7 @@ fn tab_drag_follows_cursor_before_swap_and_settles_smoothly() {
     h.app.open_tool_with_text(ToolId::Uuid, "");
     h.app.open_tool_with_text(ToolId::Jwt, "");
     h.frames(4);
-    assert_eq!(h.app.page(), Page::Tool(ToolId::Jwt));
+    assert_eq!(h.app.page(), Page::Tool(TabKey::from(ToolId::Jwt)));
 
     // Pressing on the inactive first tab (Hash) immediately activates it on mouse down.
     h.ctx.input.pointer = Some((350.0, 60.0));
@@ -295,7 +339,7 @@ fn tab_drag_follows_cursor_before_swap_and_settles_smoothly() {
     h.ctx.input.pressed = true;
     h.ctx.input.down = true;
     h.frames(1);
-    assert_eq!(h.app.page(), Page::Tool(ToolId::Hash));
+    assert_eq!(h.app.page(), Page::Tool(TabKey::from(ToolId::Hash)));
     let at_press = h.target.snapshot().pixels.clone();
 
     // Dragging 32 px right moves the lifted tab smoothly with the cursor even before swapping.
@@ -348,9 +392,9 @@ fn tab_drag_auto_scrolls_overflowing_strip() {
         ToolId::Regex,
     ];
     for id in tools {
-        h.app.set_page(Page::Tool(id));
+        h.app.set_page(Page::Tool(id.into()));
     }
-    h.app.set_page(Page::Tool(ToolId::Hash));
+    h.app.set_page(Page::Tool(TabKey::from(ToolId::Hash)));
     h.frames(5);
 
     // Grab the first tab (Hash) and hold near the right edge of the overflowing viewport
@@ -383,9 +427,9 @@ fn tab_drag_auto_scrolls_overflowing_strip() {
 fn tab_multi_select_gathers_and_drags_group() {
     let mut h = Harness::new();
     for id in [ToolId::Hash, ToolId::Uuid, ToolId::Jwt, ToolId::Url] {
-        h.app.set_page(Page::Tool(id));
+        h.app.set_page(Page::Tool(id.into()));
     }
-    h.app.set_page(Page::Tool(ToolId::Hash));
+    h.app.set_page(Page::Tool(TabKey::from(ToolId::Hash)));
     h.frames(4);
 
     // Find approximate x of the 3rd tab (Jwt): Hash (~158) + 4 + Uuid (~196) + 4 -> starts ~673.
@@ -394,7 +438,7 @@ fn tab_multi_select_gathers_and_drags_group() {
     h.click(720.0, 60.0);
     h.ctx.input.command = false;
     h.frames(2);
-    assert_eq!(h.app.page(), Page::Tool(ToolId::Jwt));
+    assert_eq!(h.app.page(), Page::Tool(TabKey::from(ToolId::Jwt)));
 
     // Press on Jwt and drag past Url (4th tab) to carry the {Hash, Jwt} block past Url.
     h.ctx.input.pointer = Some((720.0, 60.0));
@@ -424,9 +468,10 @@ fn tab_width_lock_keeps_close_button_under_cursor_for_rapid_closing() {
         ToolId::JsonFormatter,
         ToolId::Jwt,
     ] {
-        h.app.set_page(Page::Tool(id));
+        h.app.set_page(Page::Tool(id.into()));
     }
-    h.app.set_page(Page::Tool(ToolId::CertInspector));
+    h.app
+        .set_page(Page::Tool(TabKey::from(ToolId::CertInspector)));
     h.frames(5);
 
     // Middle-click near the right edge of the first (wide) tab; Cron is much narrower naturally,
@@ -471,9 +516,9 @@ fn tab_wheel_glides_overflowing_strip_smoothly() {
         ToolId::XmlFormatter,
         ToolId::SqlFormatter,
     ] {
-        h.app.set_page(Page::Tool(id));
+        h.app.set_page(Page::Tool(id.into()));
     }
-    h.app.set_page(Page::Tool(ToolId::Hash));
+    h.app.set_page(Page::Tool(TabKey::from(ToolId::Hash)));
     h.frames(4);
 
     h.ctx.input.pointer = Some((500.0, 60.0));

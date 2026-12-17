@@ -3,9 +3,9 @@
 
 use cpui::{Align, CursorIcon, IconName, Rect, Response, Side, Ui, t};
 
-use crate::app::Page;
+use crate::app::{Page, TabKey};
 use crate::i18n;
-use crate::registry::{ToolId, meta};
+use crate::registry::meta;
 use crate::theme::{self, RADIUS_ROW};
 
 use super::TabEvents;
@@ -27,7 +27,7 @@ pub(super) struct TabOutput {
 
 /// Visual and interaction inputs for rendering one tool tab.
 pub(super) struct TabView<'a> {
-    pub(super) id: ToolId,
+    pub(super) id: TabKey,
     pub(super) name: &'a str,
     pub(super) full_w: f32,
     pub(super) grow: f32,
@@ -39,8 +39,8 @@ pub(super) struct TabView<'a> {
     pub(super) any_dragging: bool,
     pub(super) tab_was_hovered: bool,
     pub(super) close_was_hovered: bool,
-    pub(super) order: &'a [ToolId],
-    pub(super) selection: &'a [ToolId],
+    pub(super) order: &'a [TabKey],
+    pub(super) selection: &'a [TabKey],
     pub(super) can_reopen: bool,
 }
 
@@ -118,7 +118,7 @@ pub(super) fn home_tab(ui: &mut Ui<'_>, current: bool, any_dragging: bool) -> (b
 /// half-fill, open-grow reveal clipping, enlarged 20×20 close hit box, and full context menu.
 pub(super) fn tool_tab(ui: &mut Ui<'_>, v: TabView<'_>, ev: &mut TabEvents) -> TabOutput {
     let t = ui.theme();
-    let m = meta(v.id);
+    let m = meta(v.id.tool);
     let hover = theme::hover_bg(&t);
     let dim = theme::text_dim(&t);
     let accent = theme::accent_line(&t);
@@ -229,7 +229,7 @@ pub(super) fn tool_tab(ui: &mut Ui<'_>, v: TabView<'_>, ev: &mut TabEvents) -> T
 
     // Context menu operates on the active multi-selection when right-clicking a selected tab,
     // or strictly on the right-clicked tab otherwise (exact Winc tab_menu semantics).
-    let target_selection: Vec<ToolId> = if v.selection.len() > 1 && v.selection.contains(&v.id) {
+    let target_selection: Vec<TabKey> = if v.selection.len() > 1 && v.selection.contains(&v.id) {
         v.selection.to_vec()
     } else {
         vec![v.id]
@@ -245,6 +245,14 @@ pub(super) fn tool_tab(ui: &mut Ui<'_>, v: TabView<'_>, ev: &mut TabEvents) -> T
     let has_others = target_selection.len() < v.order.len();
 
     ui.context_menu(&hit).children(|ui| {
+        if ui
+            .menu_item(t!("app-tab-open-new"))
+            .icon(IconName::Plus)
+            .clicked()
+        {
+            ev.open_new_instance = Some(v.id);
+        }
+        ui.menu_separator();
         if ui.menu_item(t!("app-tab-close")).clicked() {
             ev.close_tabs = target_selection.clone();
         }
@@ -296,7 +304,7 @@ pub(super) fn tool_tab(ui: &mut Ui<'_>, v: TabView<'_>, ev: &mut TabEvents) -> T
 /// Renders a non-interactive fading ghost of a recently closed tab (Winc `TabGhost`).
 pub(super) fn ghost_tab(
     ui: &mut Ui<'_>,
-    id: ToolId,
+    id: TabKey,
     left_x: f32,
     width: f32,
     active: bool,
@@ -306,7 +314,7 @@ pub(super) fn ghost_tab(
         return;
     }
     let t = ui.theme();
-    let m = meta(id);
+    let m = meta(id.tool);
     let name = i18n::msg(m.name_id).to_string();
     let fill = if active {
         theme::tab_fill(&t)
@@ -403,7 +411,7 @@ pub(super) fn new_tab_button(ui: &mut Ui<'_>, was_hovered: bool, any_dragging: b
 pub(super) fn overflow_menu(
     ui: &mut Ui<'_>,
     page: Page,
-    tabs: &[ToolId],
+    tabs: &[TabKey],
     was_hovered: bool,
     was_open: bool,
     can_reopen: bool,
@@ -427,7 +435,7 @@ pub(super) fn overflow_menu(
         .align(Align::End)
         .children(|ui| {
             for &id in tabs {
-                let m = meta(id);
+                let m = meta(id.tool);
                 ui.key(("tab-menu", id), |ui| {
                     let item = ui
                         .menu_item(i18n::msg(m.name_id))

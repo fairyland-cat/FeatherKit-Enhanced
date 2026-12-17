@@ -6,7 +6,7 @@
 use cpui::{Align, CursorIcon, IconName, Response, Side, Style, Ui, t};
 
 use crate::actions::Command;
-use crate::app::Page;
+use crate::app::{Page, TabKey};
 use crate::i18n;
 use crate::registry::{Category, ToolId, meta, tools_in};
 use crate::settings::Settings;
@@ -19,6 +19,8 @@ use crate::widgets::{SlimScrollSpec, search_trigger, slim_scroll};
 pub struct SidebarEvents {
     /// User chose a tool from the Recent Tools dropdown menu.
     pub open_recent: Option<ToolId>,
+    /// User chose "Open in new tab" from a sidebar item's context menu.
+    pub open_new_instance: Option<ToolId>,
     /// User clicked "Clear Recent" inside the Recent Tools dropdown menu.
     pub clear_recent: bool,
     /// User folded or unfolded a category group.
@@ -33,11 +35,19 @@ pub struct SidebarEvents {
 /// brand, the hide button and the Quick Search entry that the custom title bar would show.
 pub fn show(
     ui: &mut Ui<'_>,
-    page: &mut Page,
+    active: &mut Page,
     settings: &Settings,
     show_brand_header: bool,
 ) -> SidebarEvents {
     let mut ev = SidebarEvents::default();
+    // Sidebar rows address the primary instance of each tool: opening an instance #2 must not
+    // hide the tool's highlight, and clicking its row reuses the primary instance.
+    let primary = match *active {
+        Page::Tool(key) => Page::Tool(TabKey::primary(key.tool)),
+        Page::Home => Page::Home,
+    };
+    let mut nav_page = primary;
+    let page = &mut nav_page;
 
     let top_pad = if show_brand_header { 8 } else { 4 };
     let outer_gap = if show_brand_header { 8 } else { 0 };
@@ -76,15 +86,18 @@ pub fn show(
                     for &id in &settings.favorites {
                         let m = meta(id);
                         ui.key(("fav", id), |ui| {
-                            ui.sidebar_item(page, Page::Tool(id), i18n::msg(m.name_id))
-                                .icon(m.icon);
+                            let resp = ui
+                                .sidebar_item(page, Page::Tool(id.into()), i18n::msg(m.name_id))
+                                .icon(m.icon)
+                                .response();
+                            sidebar_context_menu(ui, &resp, id, &mut ev);
                         });
                     }
                 }
 
                 for &cat in Category::ALL {
                     let collapsed = settings.is_category_collapsed(cat);
-                    let holds_active = tools_in(cat).any(|m| *page == Page::Tool(m.id));
+                    let holds_active = tools_in(cat).any(|m| *page == Page::Tool(m.id.into()));
                     let fold = Some((collapsed, collapsed && holds_active));
                     let clicked = ui.key(("cat-head", cat), |ui| {
                         caption(ui, i18n::msg(cat.label_id()), fold)
@@ -98,14 +111,23 @@ pub fn show(
                     for item in tools_in(cat) {
                         let shadowed = settings.is_favorite(item.id);
                         ui.key(("cat", item.id), |ui| {
-                            nav_item(ui, page, Page::Tool(item.id), shadowed, |ui, current| {
-                                ui.sidebar_item(
-                                    current,
-                                    Page::Tool(item.id),
-                                    i18n::msg(item.name_id),
-                                )
-                                .icon(item.icon);
-                            });
+                            nav_item(
+                                ui,
+                                page,
+                                Page::Tool(item.id.into()),
+                                shadowed,
+                                |ui, current| {
+                                    let resp = ui
+                                        .sidebar_item(
+                                            current,
+                                            Page::Tool(item.id.into()),
+                                            i18n::msg(item.name_id),
+                                        )
+                                        .icon(item.icon)
+                                        .response();
+                                    sidebar_context_menu(ui, &resp, item.id, &mut ev);
+                                },
+                            );
                         });
                     }
                 }
@@ -118,7 +140,23 @@ pub fn show(
             }
         });
 
+    if nav_page != primary {
+        *active = nav_page;
+    }
     ev
+}
+
+/// Right-click entry point for opening another independent instance of a tool.
+fn sidebar_context_menu(ui: &mut Ui<'_>, trigger: &Response, tool: ToolId, ev: &mut SidebarEvents) {
+    ui.context_menu(trigger).children(|ui| {
+        if ui
+            .menu_item(t!("app-tab-open-new"))
+            .icon(IconName::Plus)
+            .clicked()
+        {
+            ev.open_new_instance = Some(tool);
+        }
+    });
 }
 
 fn brand_header(ui: &mut Ui<'_>) {

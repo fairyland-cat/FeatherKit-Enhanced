@@ -62,8 +62,8 @@ pub fn show(ui: &mut Ui<'_>, info: &StatusInfo<'_>) -> StatusEvents {
                         crumb_arrow(ui, dim);
                         ui.text(t!("app-home")).truncate();
                     }
-                    Page::Tool(id) => {
-                        let m = meta(id);
+                    Page::Tool(key) => {
+                        let m = meta(key.tool);
                         ui.text(t!("app-title")).muted().truncate();
                         crumb_arrow(ui, dim);
                         ui.text(i18n::msg(m.category.label_id())).muted().truncate();

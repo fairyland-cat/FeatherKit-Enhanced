@@ -41,7 +41,67 @@ const MAX_CLOSED_TABS: usize = 12;
 pub enum Page {
     #[default]
     Home,
-    Tool(ToolId),
+    Tool(TabKey),
+}
+
+/// Identifies one independent instance of a tool.
+///
+/// `seq == 0` is the primary instance and keeps the legacy storage form (`"jwt"`). Additional
+/// instances use `"jwt#2"`, `"jwt#3"`, … in `settings.toml`, so old configurations migrate
+/// without a conversion step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TabKey {
+    pub tool: ToolId,
+    pub seq: u32,
+}
+
+impl TabKey {
+    /// Creates a tab instance key. `seq` is zero-based.
+    pub const fn new(tool: ToolId, seq: u32) -> Self {
+        Self { tool, seq }
+    }
+
+    /// Creates the primary (first) instance key of `tool`.
+    pub const fn primary(tool: ToolId) -> Self {
+        Self { tool, seq: 0 }
+    }
+
+    /// Stable key used in `settings.toml`.
+    pub fn storage_key(self) -> String {
+        if self.seq == 0 {
+            self.tool.key().to_owned()
+        } else {
+            format!("{}#{}", self.tool.key(), self.seq + 1)
+        }
+    }
+
+    /// Parses a persisted key, accepting both the legacy form and the `#n` instance suffix.
+    pub fn from_storage_key(key: &str) -> Option<Self> {
+        if let Some((tool_key, ordinal)) = key.rsplit_once('#') {
+            let seq = ordinal.parse::<u32>().ok()?.checked_sub(1)?;
+            return Some(Self::new(ToolId::from_key(tool_key)?, seq));
+        }
+        Some(Self::primary(ToolId::from_key(key)?))
+    }
+
+    /// One-based ordinal shown in the tab label when several instances of a tool are open.
+    pub const fn ordinal(self) -> u32 {
+        self.seq + 1
+    }
+}
+
+impl From<ToolId> for TabKey {
+    fn from(tool: ToolId) -> Self {
+        Self::primary(tool)
+    }
+}
+
+/// Convenience for comparing a tab instance with the tool it hosts (older call sites and tests
+/// only care about the tool). Tab-to-tab comparisons remain exact through the derived impl.
+impl PartialEq<ToolId> for TabKey {
+    fn eq(&self, other: &ToolId) -> bool {
+        self.tool == *other
+    }
 }
 
 /// Root FeatherKit application state.
@@ -51,7 +111,7 @@ pub struct FeatherKit {
     settings_dirty: bool,
     headless: bool,
     page: Page,
-    tools: HashMap<ToolId, Box<dyn Tool>>,
+    tools: HashMap<TabKey, Box<dyn Tool>>,
     quick_search: dialogs::QuickSearchState,
     settings_open: bool,
     settings_view: settings_page::SettingsView,
@@ -60,7 +120,7 @@ pub struct FeatherKit {
     pending_nav: Option<(ToolId, String)>,
     pending_settings_action: Option<SettingsAction>,
     pending_recent: Option<(ToolId, Instant)>,
-    closed_tabs: Vec<ToolId>,
+    closed_tabs: Vec<TabKey>,
     tool_body_h: f32,
     /// Cached measured width of the tool body content pane, used to size adaptive tool layouts.
     tool_content_w: f32,
@@ -133,9 +193,15 @@ impl FeatherKit {
         self.updater.set_state_for_test(state);
     }
 
-    /// Opens a tool and passes sample text into it (used by automated tests).
+    /// Opens a tool in its existing tab (or the primary tab) and passes sample text into it.
     pub fn open_tool_with_text(&mut self, id: ToolId, text: &str) {
         self.open_tool(id, Some(text));
+    }
+
+    /// Opens a fresh independent instance of `id` in a new tab (used by tests and callers that
+    /// need parallel tool state, e.g. multiple QR decode results).
+    pub fn open_tool_in_new_tab(&mut self, id: ToolId, text: &str) -> TabKey {
+        self.open_tool_instance(id, Some(text))
     }
 
     /// Switches the active page programmatically (used by tests and navigation).
@@ -143,10 +209,10 @@ impl FeatherKit {
         self.page = page;
         self.pending_recent = None;
         match page {
-            Page::Tool(id) => {
-                self.settings.push_recent(id);
-                self.settings.open_tab(id);
-                self.settings.last_page = Some(id);
+            Page::Tool(key) => {
+                self.settings.push_recent(key.tool);
+                self.settings.open_tab_key(key);
+                self.settings.last_page = Some(key);
             }
             Page::Home => self.settings.last_page = None,
         }
@@ -254,8 +320,10 @@ impl FeatherKit {
         }
     }
 
-    fn get_or_create_tool(&mut self, id: ToolId) -> &mut Box<dyn Tool> {
-        self.tools.entry(id).or_insert_with(|| tools::create(id))
+    fn get_or_create_tool(&mut self, key: TabKey) -> &mut Box<dyn Tool> {
+        self.tools
+            .entry(key)
+            .or_insert_with(|| tools::create(key.tool))
     }
 
     fn commit_recent(&mut self, id: ToolId) {
@@ -272,26 +340,42 @@ impl FeatherKit {
         }
     }
 
-    /// Opens a tool via an explicit intent (quick search, start page, smart detect, file drop,
-    /// cross-tool jump) and records it immediately in Recent Tools.
-    fn open_tool(&mut self, id: ToolId, payload: Option<&str>) {
+    /// Activates one concrete tab instance and optionally feeds it a payload.
+    fn activate_tab(&mut self, key: TabKey, payload: Option<&str>) {
         self.flush_pending_recent_if_dwelled();
-        self.page = Page::Tool(id);
+        self.page = Page::Tool(key);
         self.pending_recent = None;
-        self.closed_tabs.retain(|&t| t != id);
-        self.settings.push_recent(id);
-        self.settings.open_tab(id);
-        self.settings.last_page = Some(id);
+        self.closed_tabs.retain(|&t| t != key);
+        self.settings.push_recent(key.tool);
+        self.settings.open_tab_key(key);
+        self.tools
+            .retain(|k, _| self.settings.open_tabs.contains(k));
+        self.settings.last_page = Some(key);
         self.settings_dirty = true;
-        let tool = self.get_or_create_tool(id);
+        let tool = self.get_or_create_tool(key);
         if let Some(text) = payload {
             tool.receive(text);
         }
     }
 
-    fn record_closed_tab(&mut self, id: ToolId) {
-        self.closed_tabs.retain(|&t| t != id);
-        self.closed_tabs.push(id);
+    /// Opens a tool via an explicit intent (quick search, start page, smart detect, file drop,
+    /// cross-tool jump), reusing an existing instance when there is one.
+    fn open_tool(&mut self, id: ToolId, payload: Option<&str>) -> TabKey {
+        let key = self.settings.open_tab(id);
+        self.activate_tab(key, payload);
+        key
+    }
+
+    /// Always creates a fresh independent instance of `id` in a new tab.
+    fn open_tool_instance(&mut self, id: ToolId, payload: Option<&str>) -> TabKey {
+        let key = self.settings.open_tab_instance(id);
+        self.activate_tab(key, payload);
+        key
+    }
+
+    fn record_closed_tab(&mut self, key: TabKey) {
+        self.closed_tabs.retain(|&t| t != key);
+        self.closed_tabs.push(key);
         if self.closed_tabs.len() > MAX_CLOSED_TABS {
             let excess = self.closed_tabs.len() - MAX_CLOSED_TABS;
             self.closed_tabs.drain(..excess);
@@ -300,14 +384,14 @@ impl FeatherKit {
 
     /// Closes the tab of `id`, dropping the tool's state; the current page moves to the
     /// neighboring tab (or Home) when `id` was current.
-    fn close_tab(&mut self, id: ToolId) {
-        let was_open = self.settings.open_tabs.contains(&id);
-        let next = self.settings.close_tab(id);
-        self.tools.remove(&id);
+    fn close_tab(&mut self, key: TabKey) {
+        let was_open = self.settings.open_tabs.contains(&key);
+        let next = self.settings.close_tab(key);
+        self.tools.remove(&key);
         if was_open {
-            self.record_closed_tab(id);
+            self.record_closed_tab(key);
         }
-        if self.page == Page::Tool(id) {
+        if self.page == Page::Tool(key) {
             self.flush_pending_recent_if_dwelled();
             self.pending_recent = None;
             self.page = next.map_or(Page::Home, Page::Tool);
@@ -318,27 +402,27 @@ impl FeatherKit {
 
     /// Closes one or more tabs, dropping their cached tool states and moving the current page to
     /// the nearest surviving tab (or Home) if the active tab was among them.
-    fn close_tabs(&mut self, ids: &[ToolId]) {
-        if ids.is_empty() {
+    fn close_tabs(&mut self, keys: &[TabKey]) {
+        if keys.is_empty() {
             return;
         }
-        if ids.len() == 1 {
-            self.close_tab(ids[0]);
+        if keys.len() == 1 {
+            self.close_tab(keys[0]);
             return;
         }
         let active_pos = match self.page {
-            Page::Tool(cur) if ids.contains(&cur) => {
+            Page::Tool(cur) if keys.contains(&cur) => {
                 self.settings.open_tabs.iter().position(|&t| t == cur)
             }
             _ => None,
         };
         let mut removed_any = false;
-        let to_remove: Vec<ToolId> = self
+        let to_remove: Vec<TabKey> = self
             .settings
             .open_tabs
             .iter()
             .copied()
-            .filter(|id| ids.contains(id))
+            .filter(|key| keys.contains(key))
             .collect();
         for closed in to_remove {
             self.settings.open_tabs.retain(|&t| t != closed);
@@ -365,7 +449,7 @@ impl FeatherKit {
     }
 
     /// Closes every tab to the left of `id`, dropping their cached tool states.
-    fn close_tabs_to_left(&mut self, id: ToolId) {
+    fn close_tabs_to_left(&mut self, id: TabKey) {
         let removed = self.settings.close_tabs_to_left(id);
         if removed.is_empty() {
             return;
@@ -388,7 +472,7 @@ impl FeatherKit {
     }
 
     /// Closes every tab to the right of `id`, dropping their cached tool states.
-    fn close_tabs_to_right(&mut self, id: ToolId) {
+    fn close_tabs_to_right(&mut self, id: TabKey) {
         let removed = self.settings.close_tabs_to_right(id);
         if removed.is_empty() {
             return;
@@ -411,11 +495,11 @@ impl FeatherKit {
     }
 
     /// Keeps only the tabs listed in `keep` open, discarding all other tool states.
-    fn keep_only_tabs(&mut self, keep: &[ToolId]) {
+    fn keep_only_tabs(&mut self, keep: &[TabKey]) {
         if keep.is_empty() {
             return;
         }
-        let removed: Vec<ToolId> = self
+        let removed: Vec<TabKey> = self
             .settings
             .open_tabs
             .iter()
@@ -443,9 +527,9 @@ impl FeatherKit {
 
     /// Reopens the most recently closed tab if one is available.
     fn reopen_closed_tab(&mut self) {
-        while let Some(id) = self.closed_tabs.pop() {
-            if !self.settings.open_tabs.contains(&id) {
-                self.open_tool(id, None);
+        while let Some(key) = self.closed_tabs.pop() {
+            if !self.settings.open_tabs.contains(&key) {
+                self.activate_tab(key, None);
                 return;
             }
         }
@@ -516,7 +600,7 @@ impl FeatherKit {
             let handled = self.get_or_create_tool(id).files_dropped(dropped);
             if handled {
                 self.pending_recent = None;
-                self.commit_recent(id);
+                self.commit_recent(id.tool);
             } else {
                 ui.toast(t!("app-drop-unsupported")).warning();
             }
@@ -538,14 +622,12 @@ impl FeatherKit {
 
         match ext.as_str() {
             "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "ico" => {
-                self.open_tool(ToolId::Base64Image, None);
-                self.get_or_create_tool(ToolId::Base64Image)
-                    .files_dropped(files);
+                let key = self.open_tool(ToolId::Base64Image, None);
+                self.get_or_create_tool(key).files_dropped(files);
             }
             "pem" | "crt" | "cer" | "der" => {
-                self.open_tool(ToolId::CertInspector, None);
-                self.get_or_create_tool(ToolId::CertInspector)
-                    .files_dropped(files);
+                let key = self.open_tool(ToolId::CertInspector, None);
+                self.get_or_create_tool(key).files_dropped(files);
             }
             "json" => self.open_text_file_in(ui, first, ToolId::JsonFormatter),
             "yaml" | "yml" => self.open_text_file_in(ui, first, ToolId::JsonYaml),
@@ -555,15 +637,17 @@ impl FeatherKit {
             "sql" => self.open_text_file_in(ui, first, ToolId::SqlFormatter),
             "md" | "markdown" => self.open_text_file_in(ui, first, ToolId::Markdown),
             _ => {
-                self.open_tool(ToolId::Hash, None);
-                self.get_or_create_tool(ToolId::Hash).files_dropped(files);
+                let key = self.open_tool(ToolId::Hash, None);
+                self.get_or_create_tool(key).files_dropped(files);
             }
         }
     }
 
     fn open_text_file_in(&mut self, ui: &mut Ui<'_>, path: &PathBuf, id: ToolId) {
         match std::fs::read_to_string(path) {
-            Ok(text) => self.open_tool(id, Some(&text)),
+            Ok(text) => {
+                self.open_tool(id, Some(&text));
+            }
             Err(err) => {
                 ui.toast(t!("common-read-error"))
                     .danger()
@@ -617,9 +701,9 @@ impl FeatherKit {
             Page::Home => {
                 *home_events = home::show(ui, &self.settings, &self.detect);
             }
-            Page::Tool(id) => {
-                let info = meta(id);
-                let is_fav = self.settings.is_favorite(id);
+            Page::Tool(key) => {
+                let info = meta(key.tool);
+                let is_fav = self.settings.is_favorite(key.tool);
                 let body_h = self.tool_body_h;
                 let (_, body_resp) = ui.column().fill().children_with_response(|ui| {
                     ui.scroll()
@@ -652,7 +736,10 @@ impl FeatherKit {
                             let settings_ref = &self.settings;
                             let nav_slot = &mut self.pending_nav;
                             let action_slot = &mut self.pending_settings_action;
-                            let tool = self.tools.entry(id).or_insert_with(|| tools::create(id));
+                            let tool = self
+                                .tools
+                                .entry(key)
+                                .or_insert_with(|| tools::create(key.tool));
                             let mut cx = ToolCx {
                                 settings: settings_ref,
                                 navigate: nav_slot,
@@ -660,7 +747,7 @@ impl FeatherKit {
                                 content_width: (self.tool_content_w - 2.0 * BODY_PAD_X).max(240.0),
                             };
                             ui.column().w_fill().gap(20).children(|ui| {
-                                ui.key(("tool", id), |ui| {
+                                ui.key(("tool", key), |ui| {
                                     tool.ui(ui, &mut cx);
                                 });
                             });
@@ -806,9 +893,9 @@ impl App for FeatherKit {
             {
                 ui.copy_text(text);
                 ui.toast(t!("common-copied")).success();
-                if self.pending_recent.is_some_and(|(pid, _)| pid == id) {
+                if self.pending_recent.is_some_and(|(pid, _)| pid == id.tool) {
                     self.pending_recent = None;
-                    self.commit_recent(id);
+                    self.commit_recent(id.tool);
                 }
             }
         }
@@ -953,10 +1040,10 @@ impl App for FeatherKit {
         if self.page != prev_page {
             self.flush_pending_recent_if_dwelled();
             match self.page {
-                Page::Tool(id) => {
-                    self.pending_recent = Some((id, Instant::now()));
-                    self.settings.open_tab(id);
-                    self.settings.last_page = Some(id);
+                Page::Tool(key) => {
+                    self.pending_recent = Some((key.tool, Instant::now()));
+                    self.settings.open_tab_key(key);
+                    self.settings.last_page = Some(key);
                     self.settings_dirty = true;
                 }
                 Page::Home => {
@@ -965,14 +1052,14 @@ impl App for FeatherKit {
                     self.settings_dirty = true;
                 }
             }
-        } else if let Page::Tool(id) = self.page {
+        } else if let Page::Tool(key) = self.page {
             // Promote a browsed tool into Recent once the user interacts with it or dwells on it.
             if let Some((pending_id, started)) = self.pending_recent
-                && pending_id == id
+                && pending_id == key.tool
                 && (tool_interacted || started.elapsed() >= RECENT_DWELL)
             {
                 self.pending_recent = None;
-                self.commit_recent(id);
+                self.commit_recent(key.tool);
             }
         }
 
@@ -1023,6 +1110,14 @@ impl App for FeatherKit {
             self.quick_search.open();
         }
 
+        // New-tab requests (tab / sidebar context menus) always create a fresh instance.
+        if let Some(key) = tab_events.open_new_instance {
+            self.open_tool_instance(key.tool, None);
+        }
+        if let Some(id) = sidebar_events.open_new_instance {
+            self.open_tool_instance(id, None);
+        }
+
         // Sidebar Recent dropdown events
         if let Some(id) = sidebar_events.open_recent {
             self.open_tool(id, None);
@@ -1039,10 +1134,10 @@ impl App for FeatherKit {
         }
 
         // Tool heading events
-        if let Page::Tool(id) = self.page
+        if let Page::Tool(key) = self.page
             && header_events.toggle_favorite
         {
-            self.settings.toggle_favorite(id);
+            self.settings.toggle_favorite(key.tool);
             self.settings_dirty = true;
         }
 
@@ -1135,10 +1230,14 @@ impl App for FeatherKit {
 
         // Quick search palette
         if !onboarding
-            && let Some(id) =
+            && let Some(choice) =
                 dialogs::quick_search_dialog(ui, &mut self.quick_search, &self.settings)
         {
-            self.open_tool(id, None);
+            if choice.new_tab {
+                self.open_tool_instance(choice.tool, None);
+            } else {
+                self.open_tool(choice.tool, None);
+            }
         }
 
         // Software update modal dialog

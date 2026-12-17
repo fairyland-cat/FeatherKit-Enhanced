@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use crate::registry::ToolId;
+use crate::app::TabKey;
 use crate::theme::RADIUS_ROW;
 
 /// Height of the tab bar row (Winc `TOP_BAR`).
@@ -132,7 +132,7 @@ impl Clock {
 /// Horizontal slide animation bringing tab `id` smoothly from `from` px offset back to `0`.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct TabSlide {
-    pub(super) id: ToolId,
+    pub(super) id: TabKey,
     pub(super) from: f32,
     pub(super) clock: Clock,
 }
@@ -140,7 +140,7 @@ pub(super) struct TabSlide {
 /// A recently closed tab fading out in place before its slot collapses (Winc `TabGhost`).
 #[derive(Debug, Clone, Copy)]
 pub(super) struct TabGhost {
-    pub(super) id: ToolId,
+    pub(super) id: TabKey,
     pub(super) left: f32,
     pub(super) width: f32,
     pub(super) active: bool,

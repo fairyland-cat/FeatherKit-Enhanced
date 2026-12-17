@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use cpui::Appearance;
 use serde::{Deserialize, Serialize};
 
+use crate::app::TabKey;
 use crate::registry::{Category, ToolId};
 use crate::theme::{DEFAULT_FONT_SIZE, DarkTheme, LightTheme};
 
@@ -93,12 +94,12 @@ pub struct Settings {
     pub sidebar_width: f32,
     /// Whether the sidebar is hidden.
     pub sidebar_collapsed: bool,
-    /// Tool tabs open in the content card, in display order.
-    #[serde(with = "tolerant_tool_vec")]
-    pub open_tabs: Vec<ToolId>,
-    /// Last opened tool (restored on launch).
-    #[serde(with = "tolerant_tool_opt")]
-    pub last_page: Option<ToolId>,
+    /// Tool tab instances open in the content card, in display order.
+    #[serde(with = "tolerant_tab_vec")]
+    pub open_tabs: Vec<TabKey>,
+    /// Last opened tab instance (restored on launch).
+    #[serde(with = "tolerant_tab_opt")]
+    pub last_page: Option<TabKey>,
     /// Whether the first-start welcome screen has already been completed.
     pub welcome_shown: bool,
     /// Sidebar categories folded by the user, stored as their stable label ids.
@@ -203,13 +204,14 @@ impl Settings {
             .clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
         dedup_in_place(&mut self.favorites);
         dedup_in_place(&mut self.recent);
-        dedup_in_place(&mut self.open_tabs);
+        let mut seen_tabs = std::collections::HashSet::new();
+        self.open_tabs.retain(|key| seen_tabs.insert(*key));
         self.recent.truncate(MAX_RECENT_TOOLS);
         self.open_tabs.truncate(MAX_OPEN_TABS);
-        if let Some(id) = self.last_page
-            && !self.open_tabs.contains(&id)
+        if let Some(key) = self.last_page
+            && !self.open_tabs.contains(&key)
         {
-            self.open_tab(id);
+            self.open_tab_key(key);
         }
         let mut seen_templates = std::collections::HashSet::new();
         self.qr_templates
@@ -305,23 +307,63 @@ impl Settings {
         }
     }
 
-    /// Opens a tab for `id` after the existing ones (no-op when already open). When more than
-    /// [`MAX_OPEN_TABS`] tabs are open, the oldest one is closed.
-    pub fn open_tab(&mut self, id: ToolId) {
-        if self.open_tabs.contains(&id) {
+    /// Reuses the first open instance of `tool`, or opens its primary instance. The returned
+    /// [`TabKey`] identifies the concrete tab that should become current.
+    pub fn open_tab(&mut self, tool: impl Into<TabKey>) -> TabKey {
+        let tool = tool.into();
+        if let Some(key) = self
+            .open_tabs
+            .iter()
+            .copied()
+            .find(|key| key.tool == tool.tool)
+        {
+            return key;
+        }
+        self.open_tab_instance(tool.tool)
+    }
+
+    /// Always creates a fresh instance of `tool`, even when another instance is already open.
+    pub fn open_tab_instance(&mut self, tool: ToolId) -> TabKey {
+        let seq = self
+            .open_tabs
+            .iter()
+            .filter(|key| key.tool == tool)
+            .map(|key| key.seq + 1)
+            .max()
+            .unwrap_or(0);
+        let key = TabKey::new(tool, seq);
+        self.open_tab_key(key);
+        key
+    }
+
+    /// Ensures one concrete tab instance is open, applying the [`MAX_OPEN_TABS`] cap.
+    pub fn open_tab_key(&mut self, key: TabKey) {
+        if self.open_tabs.contains(&key) {
             return;
         }
-        self.open_tabs.push(id);
+        self.open_tabs.push(key);
         if self.open_tabs.len() > MAX_OPEN_TABS {
             self.open_tabs.remove(0);
         }
+        if self.last_page.is_none() {
+            self.last_page = Some(key);
+        }
     }
 
-    /// Closes the tab for `id` and returns the tab that should become current if `id` was the
+    /// Closes the tab for `key` and returns the tab that should become current if `key` was the
     /// current one: its right neighbor, else its left neighbor, else `None`.
-    pub fn close_tab(&mut self, id: ToolId) -> Option<ToolId> {
-        let pos = self.open_tabs.iter().position(|&t| t == id)?;
+    pub fn close_tab(&mut self, key: impl Into<TabKey>) -> Option<TabKey> {
+        let key = key.into();
+        let pos = self.open_tabs.iter().position(|&t| t == key)?;
         self.open_tabs.remove(pos);
+        if self.last_page == Some(key) {
+            let next = self
+                .open_tabs
+                .get(pos)
+                .or_else(|| pos.checked_sub(1).and_then(|p| self.open_tabs.get(p)))
+                .copied();
+            self.last_page = next;
+        }
         self.open_tabs
             .get(pos)
             .or_else(|| pos.checked_sub(1).and_then(|p| self.open_tabs.get(p)))
@@ -340,20 +382,26 @@ impl Settings {
 
     /// Replaces the open tab order with `order` when it is a permutation of the current tabs;
     /// returns `true` when the order actually changed.
-    pub fn set_tab_order(&mut self, order: Vec<ToolId>) -> bool {
+    pub fn set_tab_order<I>(&mut self, order: I) -> bool
+    where
+        I: IntoIterator,
+        I::Item: Into<TabKey>,
+    {
+        let order: Vec<TabKey> = order.into_iter().map(Into::into).collect();
         if order.len() != self.open_tabs.len() || order == self.open_tabs {
             return false;
         }
-        if !order.iter().all(|id| self.open_tabs.contains(id)) {
+        if !order.iter().all(|key| self.open_tabs.contains(key)) {
             return false;
         }
         self.open_tabs = order;
         true
     }
 
-    /// Closes every tab to the left of `id` and returns the removed tabs in their original order.
-    pub fn close_tabs_to_left(&mut self, id: ToolId) -> Vec<ToolId> {
-        let Some(pos) = self.open_tabs.iter().position(|&t| t == id) else {
+    /// Closes every tab to the left of `key` and returns the removed tabs in their original order.
+    pub fn close_tabs_to_left(&mut self, key: impl Into<TabKey>) -> Vec<TabKey> {
+        let key = key.into();
+        let Some(pos) = self.open_tabs.iter().position(|&t| t == key) else {
             return Vec::new();
         };
         if pos == 0 {
@@ -362,9 +410,10 @@ impl Settings {
         self.open_tabs.drain(..pos).collect()
     }
 
-    /// Closes every tab to the right of `id` and returns the removed tabs in their original order.
-    pub fn close_tabs_to_right(&mut self, id: ToolId) -> Vec<ToolId> {
-        let Some(pos) = self.open_tabs.iter().position(|&t| t == id) else {
+    /// Closes every tab to the right of `key` and returns the removed tabs in their original order.
+    pub fn close_tabs_to_right(&mut self, key: impl Into<TabKey>) -> Vec<TabKey> {
+        let key = key.into();
+        let Some(pos) = self.open_tabs.iter().position(|&t| t == key) else {
             return Vec::new();
         };
         if pos + 1 >= self.open_tabs.len() {
@@ -414,23 +463,44 @@ mod tolerant_tool_vec {
     }
 }
 
-mod tolerant_tool_opt {
+mod tolerant_tab_vec {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-    use crate::registry::ToolId;
+    use crate::app::TabKey;
 
-    pub fn serialize<S: Serializer>(
-        tool: &Option<ToolId>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        tool.map(ToolId::key).serialize(serializer)
+    pub fn serialize<S: Serializer>(tabs: &[TabKey], serializer: S) -> Result<S::Ok, S::Error> {
+        let keys: Vec<String> = tabs.iter().map(|t| t.storage_key()).collect();
+        keys.serialize(serializer)
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
-    ) -> Result<Option<ToolId>, D::Error> {
+    ) -> Result<Vec<TabKey>, D::Error> {
+        let keys = Vec::<String>::deserialize(deserializer)?;
+        Ok(keys
+            .into_iter()
+            .filter_map(|k| TabKey::from_storage_key(&k))
+            .collect())
+    }
+}
+
+mod tolerant_tab_opt {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use crate::app::TabKey;
+
+    pub fn serialize<S: Serializer>(
+        tab: &Option<TabKey>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        tab.map(TabKey::storage_key).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<TabKey>, D::Error> {
         let key = Option::<String>::deserialize(deserializer)?;
-        Ok(key.and_then(|k| ToolId::from_key(&k)))
+        Ok(key.and_then(|k| TabKey::from_storage_key(&k)))
     }
 }
 
@@ -474,8 +544,8 @@ mod tests {
         s.open_tab(ToolId::Jwt);
         assert_eq!(s.open_tabs, vec![ToolId::Jwt, ToolId::Hash]);
         s.open_tab(ToolId::Uuid);
-        assert_eq!(s.close_tab(ToolId::Hash), Some(ToolId::Uuid));
-        assert_eq!(s.close_tab(ToolId::Uuid), Some(ToolId::Jwt));
+        assert_eq!(s.close_tab(ToolId::Hash), Some(TabKey::from(ToolId::Uuid)));
+        assert_eq!(s.close_tab(ToolId::Uuid), Some(TabKey::from(ToolId::Jwt)));
         assert_eq!(s.close_tab(ToolId::Jwt), None);
         assert_eq!(s.close_tab(ToolId::Jwt), None);
         for meta in crate::registry::TOOLS {
@@ -484,7 +554,10 @@ mod tests {
         assert_eq!(s.open_tabs.len(), MAX_OPEN_TABS);
         assert_eq!(
             s.open_tabs.last(),
-            crate::registry::TOOLS.last().map(|m| &m.id)
+            crate::registry::TOOLS
+                .last()
+                .map(|m| TabKey::from(m.id))
+                .as_ref()
         );
     }
 
@@ -523,6 +596,40 @@ mod tests {
         assert_eq!(s.open_tabs, vec![ToolId::Uuid, ToolId::Jwt, ToolId::Hash]);
         assert!(!s.set_tab_order(vec![ToolId::Uuid, ToolId::Jwt, ToolId::Hash]));
         assert!(!s.set_tab_order(vec![ToolId::Url, ToolId::Jwt, ToolId::Hash]));
+    }
+
+    #[test]
+    fn tab_instances_are_independent_and_persisted_with_ordinals() {
+        let mut s = Settings::default();
+        let first = s.open_tab(ToolId::Jwt);
+        let second = s.open_tab_instance(ToolId::Jwt);
+        let third = s.open_tab_instance(ToolId::Jwt);
+
+        assert_eq!(first, TabKey::primary(ToolId::Jwt));
+        assert_eq!((second.seq, third.seq), (1, 2));
+        // Plain tool navigation keeps reusing the first instance.
+        assert_eq!(s.open_tab(ToolId::Jwt), first);
+
+        let encoded = toml::to_string_pretty(&s).unwrap();
+        assert!(encoded.contains("\"jwt\""));
+        assert!(encoded.contains("\"jwt#2\""));
+        assert!(encoded.contains("\"jwt#3\""));
+
+        let mut restored: Settings = toml::from_str(&encoded).unwrap();
+        assert_eq!(restored.open_tabs, s.open_tabs);
+        assert_eq!(restored.close_tab(second), Some(third));
+    }
+
+    #[test]
+    fn legacy_tab_config_migrates_to_primary_instances() {
+        let raw = "open_tabs = [\"jwt\", \"hash\"]\nlast_page = \"hash\"\n";
+        let mut s: Settings = toml::from_str(raw).unwrap();
+        s.sanitize();
+        assert_eq!(
+            s.open_tabs,
+            vec![TabKey::primary(ToolId::Jwt), TabKey::primary(ToolId::Hash)]
+        );
+        assert_eq!(s.last_page, Some(TabKey::primary(ToolId::Hash)));
     }
 
     #[test]

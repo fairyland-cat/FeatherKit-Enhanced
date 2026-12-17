@@ -18,9 +18,9 @@ mod motion;
 
 use cpui::{Font, Rect, Ui};
 
-use crate::app::Page;
+use crate::app::{Page, TabKey};
 use crate::i18n;
-use crate::registry::{ToolId, meta};
+use crate::registry::meta;
 
 use self::drag::{DRAG_THRESHOLD, TabBarState, TabDrag, tab_slot};
 use self::item::{
@@ -40,21 +40,23 @@ pub struct TabEvents {
     /// A tab (or Home) was activated.
     pub activate: Option<Page>,
     /// One or more tabs were closed (close button, middle click, or context menu "Close tab").
-    pub close_tabs: Vec<ToolId>,
+    pub close_tabs: Vec<TabKey>,
     /// "Close tabs to the left" was chosen anchored on the given tab.
-    pub close_left: Option<ToolId>,
+    pub close_left: Option<TabKey>,
     /// "Close tabs to the right" was chosen anchored on the given tab.
-    pub close_right: Option<ToolId>,
+    pub close_right: Option<TabKey>,
     /// "Close other tabs" was chosen, keeping only the listed tabs open.
-    pub keep_only: Option<Vec<ToolId>>,
+    pub keep_only: Option<Vec<TabKey>>,
     /// "Close all tabs" was chosen.
     pub close_all: bool,
     /// "Reopen closed tab" was chosen from a tab menu.
     pub reopen_closed: bool,
     /// Tab order changed via drag-to-reorder (or group gather).
-    pub new_order: Option<Vec<ToolId>>,
+    pub new_order: Option<Vec<TabKey>>,
     /// The `+` button was clicked to open a tool via Quick Search.
     pub open_search: bool,
+    /// "Open in new tab" was chosen from a tab context menu.
+    pub open_new_instance: Option<TabKey>,
 }
 
 /// Draws the tab bar for `tabs` with `page` current.
@@ -64,7 +66,7 @@ pub struct TabEvents {
 pub fn show(
     ui: &mut Ui<'_>,
     page: Page,
-    tabs: &[ToolId],
+    tabs: &[TabKey],
     can_reopen: bool,
     leading: impl FnOnce(&mut Ui<'_>),
 ) -> TabEvents {
@@ -129,13 +131,13 @@ pub fn show(
     }
 
     let mut next_hovered: Option<Page> = None;
-    let mut next_hovered_close: Option<ToolId> = None;
+    let mut next_hovered_close: Option<TabKey> = None;
     let mut next_hovered_plus = false;
     let mut next_hovered_list = false;
     let mut next_list_open = false;
     let mut viewport_rect = Rect::new(0.0, 0.0, 0.0, 0.0);
     let mut over_strip = false;
-    let mut next_known: Vec<(ToolId, f32)> = Vec::with_capacity(tabs.len());
+    let mut next_known: Vec<(TabKey, f32)> = Vec::with_capacity(tabs.len());
     let mut auto_scrolled = false;
 
     let (_, bar_resp) = ui
@@ -191,10 +193,7 @@ pub fn show(
                     let widest = tab_width_limit(total_room);
 
                     // Measure labels once per pass using CPUI's exact font system.
-                    let names: Vec<String> = order
-                        .iter()
-                        .map(|&id| i18n::msg(meta(id).name_id).to_string())
-                        .collect();
+                    let names = tab_labels(&order);
                     let text_widths: Vec<f32> = names
                         .iter()
                         .map(|n| ui.font_system().measure(font, n))
@@ -426,10 +425,7 @@ pub fn show(
 
                     // Re-fetch names aligned with `order` in case drag reordered `order`.
                     let ordered_names: Vec<String> = if order_changed {
-                        order
-                            .iter()
-                            .map(|&id| i18n::msg(meta(id).name_id).to_string())
-                            .collect()
+                        tab_labels(&order)
                     } else {
                         names
                     };
@@ -465,7 +461,7 @@ pub fn show(
                             }
 
                             let mut lifted: Vec<(usize, f32, bool)> = Vec::new();
-                            let mut hovered_tab_id: Option<(ToolId, usize, f32)> = None;
+                            let mut hovered_tab_id: Option<(TabKey, usize, f32)> = None;
                             let mut slot = 0.0;
 
                             // 2. Non-dragged tabs and sliding dividers.
@@ -721,11 +717,28 @@ pub fn show(
     ev
 }
 
+/// Labels of the open tabs. When a tool has multiple instances, each label carries its ordinal
+/// (`二维码模板 · 2`) so parallel tabs can be told apart at a glance.
+fn tab_labels(order: &[TabKey]) -> Vec<String> {
+    order
+        .iter()
+        .map(|&key| {
+            let base = i18n::msg(meta(key.tool).name_id).to_string();
+            let siblings = order.iter().filter(|other| other.tool == key.tool).count();
+            if siblings > 1 {
+                format!("{base} · {}", key.ordinal())
+            } else {
+                base
+            }
+        })
+        .collect()
+}
+
 /// Reorders parallel per-tab arrays (`full_widths`, `elided`, `grow`) from `original` order to
 /// `new_order` after drag reordering or group gathering.
 fn realign_by_order(
-    original: &[ToolId],
-    new_order: &[ToolId],
+    original: &[TabKey],
+    new_order: &[TabKey],
     full_widths: &mut Vec<f32>,
     elided: &mut Vec<bool>,
     grow: &mut Vec<f32>,
