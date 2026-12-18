@@ -1,18 +1,18 @@
 //! Offline QR template tool: decode screenshots, save `{{field}}` templates, fill fields,
-//! generate codes, and keep an automatically recorded history for one-click regeneration.
+//! generate codes on demand, and keep an explicit generation history.
 //!
-//! Layout ("preview canvas"): a large live preview plus a thumbnail history strip on the
-//! left, and a numbered step column (template / content / options / decode) on the right.
+//! Layout ("preview canvas"): a large live preview plus a full-text history list on the left,
+//! and a numbered step column (template / content / options / decode) on the right.
 
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::fs;
-use std::time::{Duration, Instant};
 
 use cpui::{FileDialog, IconName, Ui, t};
 use featherkit_core::encode::qr::{QrEcLevel, QrImage, encode_rgba_png, generate_qr};
 use featherkit_core::encode::qr_decode::{DecodedQr, decode_qr_from_png};
 
+use crate::registry::ToolId;
 use crate::settings::{MAX_QR_HISTORY, SavedQrHistory, SavedQrTemplate};
 use crate::tools::{SettingsAction, Tool, ToolCx};
 use crate::widgets as w;
@@ -26,14 +26,8 @@ const COLUMN_GAP: f32 = 18.0;
 const CANVAS_FRACTION: f32 = 0.6;
 /// Minimum width of the step column so its controls never clip when the window shrinks.
 const MIN_STEPS_W: f32 = 300.0;
-/// Width of one history thumbnail card.
-const HIST_CARD_W: f32 = 150.0;
-/// Side length of a history thumbnail image.
-const THUMB_SIDE: f32 = 40.0;
 /// Height of one decoded-result row.
 const DECODE_ROW_H: f32 = 38.0;
-/// Quiet period after the last edit before the generated content enters history.
-const RECORD_DELAY: Duration = Duration::from_millis(700);
 /// File-dialog key for exporting the current code as a PNG.
 const SAVE_KEY: (&str, &str) = ("qr-template", "save-png");
 
@@ -59,14 +53,9 @@ pub struct QrTemplateTool {
     decoded: Vec<DecodedQr>,
     /// Error from the last decode attempt.
     decode_error: Option<String>,
-    /// Cached small QR thumbnails for history records, keyed by content.
-    thumb_cache: HashMap<String, Option<cpui::Bitmap>>,
-    /// Last content written (or scheduled) into history; avoids duplicate records.
+    /// Last content written into history; avoids duplicate records on repeated clicks.
     last_recorded: Option<String>,
-    /// Content waiting for the debounce window before being recorded.
-    pending_record: Option<String>,
-    /// Moment at which `pending_record` was set.
-    settled_at: Option<Instant>,
+    /// Content/fields changed since the last generation: preview stays at the old code.
     dirty: bool,
 }
 
@@ -90,17 +79,12 @@ impl Default for QrTemplateTool {
             error: None,
             decoded: Vec::new(),
             decode_error: None,
-            thumb_cache: HashMap::new(),
             last_recorded: None,
-            pending_record: None,
-            settled_at: None,
             dirty: false,
         };
-        tool.recompute();
+        let _ = tool.recompute(false);
         // The demo code is prefilled; do not write it into history on a plain launch.
         tool.last_recorded = tool.resolved.clone();
-        tool.pending_record = None;
-        tool.settled_at = None;
         tool
     }
 }
@@ -128,7 +112,9 @@ impl QrTemplateTool {
         (steps_w - 108.0).clamp(80.0, preferred)
     }
 
-    fn recompute(&mut self) {
+    /// Rebuilds the QR preview from the current inputs. Returns the resolved content and source
+    /// template when it is a new generation that should be written to history.
+    fn recompute(&mut self, record: bool) -> Option<(String, Option<String>)> {
         self.error = None;
         self.resolved = None;
         let filled = match featherkit_core::encode::qr_template::fill_template(
@@ -139,10 +125,8 @@ impl QrTemplateTool {
             Err(err) => {
                 self.qr_image = None;
                 self.bitmap = None;
-                self.pending_record = None;
-                self.settled_at = None;
                 self.error = Some(err.to_string());
-                return;
+                return None;
             }
         };
         match generate_qr(&filled, self.ec, self.size_px, self.margin) {
@@ -150,45 +134,19 @@ impl QrTemplateTool {
                 self.bitmap = cpui::Bitmap::from_rgba(img.size, img.size, img.rgba.clone());
                 self.qr_image = Some(img);
                 self.resolved = Some(filled.clone());
-                if self.last_recorded.as_deref() != Some(filled.as_str()) {
-                    self.pending_record = Some(filled);
-                    self.settled_at = Some(Instant::now());
+                if !record || self.last_recorded.as_deref() == Some(filled.as_str()) {
+                    None
+                } else {
+                    Some((filled, self.selected.clone()))
                 }
             }
             Err(err) => {
                 self.qr_image = None;
                 self.bitmap = None;
-                self.pending_record = None;
-                self.settled_at = None;
                 self.error = Some(err.to_string());
+                None
             }
         }
-    }
-
-    /// Writes a settled generation into the persistent history once the quiet period elapsed.
-    fn flush_record(&mut self, ui: &mut Ui<'_>, cx: &mut ToolCx<'_>) {
-        let (Some(content), Some(at)) = (self.pending_record.clone(), self.settled_at) else {
-            return;
-        };
-        let elapsed = at.elapsed();
-        if elapsed < RECORD_DELAY {
-            ui.request_repaint_after(RECORD_DELAY - elapsed);
-            return;
-        }
-        // Never overwrite an explicit user action (template save/delete, clear history).
-        if cx.settings_action.is_some() {
-            ui.request_repaint_after(Duration::from_millis(100));
-            return;
-        }
-        // Use the full content as the record key so long texts with a common prefix
-        // never collapse into one entry; the label is derived only for display.
-        *cx.settings_action = Some(SettingsAction::SaveQrHistory {
-            name: content.clone(),
-            content: content.clone(),
-        });
-        self.last_recorded = Some(content);
-        self.pending_record = None;
-        self.settled_at = None;
     }
 
     /// Loads a saved template into the editor and resets its field values.
@@ -204,11 +162,9 @@ impl QrTemplateTool {
     fn load_history(&mut self, entry: &SavedQrHistory) {
         self.content = entry.content.clone();
         self.values.clear();
-        self.selected = None;
+        self.selected = entry.template_name.clone();
         self.error = None;
         self.last_recorded = Some(entry.content.clone());
-        self.pending_record = None;
-        self.settled_at = None;
         self.dirty = true;
     }
 
@@ -228,20 +184,6 @@ impl QrTemplateTool {
                 self.decode_error = Some(err.to_string());
             }
         }
-    }
-
-    /// Returns a cached thumbnail bitmap for a history record, generating it on first use.
-    fn thumb_for(&mut self, content: &str) -> Option<cpui::Bitmap> {
-        if self.thumb_cache.len() > 24 {
-            self.thumb_cache.clear();
-        }
-        if !self.thumb_cache.contains_key(content) {
-            let bitmap = generate_qr(content, QrEcLevel::Medium, 88, 2)
-                .ok()
-                .and_then(|img| cpui::Bitmap::from_rgba(img.size, img.size, img.rgba.clone()));
-            self.thumb_cache.insert(content.to_owned(), bitmap);
-        }
-        self.thumb_cache.get(content).cloned().flatten()
     }
 
     // ---- Layout sections -------------------------------------------------
@@ -271,6 +213,9 @@ impl QrTemplateTool {
         ui.card().children(|ui| {
             ui.row().w_fill().items_center().gap(8).children(|ui| {
                 w::block_title(ui, t!("qrt-preview"));
+                if self.dirty {
+                    ui.badge(t!("qrt-pending"));
+                }
                 ui.row().w_fill().children(|_| {});
                 if let Some(ref content) = self.resolved
                     && ui
@@ -319,12 +264,10 @@ impl QrTemplateTool {
         });
     }
 
-    /// Horizontal strip of generation-history thumbnails; each opens on click.
-    fn history_strip_ui(&mut self, ui: &mut Ui<'_>, cx: &mut ToolCx<'_>, canvas_w: f32) {
+    /// One full-width card per generation. Template entries show the template title on the first
+    /// line and the complete resolved text on the second; plain entries only show the text.
+    fn history_strip_ui(&mut self, ui: &mut Ui<'_>, cx: &mut ToolCx<'_>, _canvas_w: f32) {
         let history: Vec<SavedQrHistory> = cx.settings.qr_history.clone();
-        // Three thumbnails per row, sized to the left canvas so the strip never
-        // pushes the column wider than its 3/5 share.
-        let hist_card_w = ((canvas_w - 32.0 - 20.0) / 3.0).clamp(96.0, HIST_CARD_W);
         ui.card().w_fill().children(|ui| {
             ui.column().w_fill().gap(12).children(|ui| {
                 ui.row().w_fill().items_center().gap(8).children(|ui| {
@@ -343,8 +286,6 @@ impl QrTemplateTool {
                     {
                         *cx.settings_action = Some(SettingsAction::ClearQrHistory);
                         self.last_recorded = self.resolved.clone();
-                        self.pending_record = None;
-                        self.settled_at = None;
                         ui.toast(t!("qrt-history-cleared")).success();
                     }
                 });
@@ -353,30 +294,27 @@ impl QrTemplateTool {
                 } else {
                     let hover_bg = theme::hover_bg(&ui.theme());
                     let card_bg = theme::tab_fill(&ui.theme());
-                    ui.flow().w_fill().gap(10).children(|ui| {
+                    ui.column().w_fill().gap(8).children(|ui| {
                         for entry in &history {
-                            let thumb = self.thumb_for(&entry.content);
                             let mut remove = false;
                             let (_, resp) = ui
                                 .column()
-                                .w(hist_card_w)
-                                .gap(6)
-                                .p(8)
+                                .w_fill()
+                                .gap(4)
+                                .p(10)
                                 .bg(card_bg)
                                 .rounded(theme::RADIUS_ROW)
                                 .hover(|s| s.bg(hover_bg))
                                 .children_with_response(|ui| {
                                     ui.row().w_fill().items_center().gap(6).children(|ui| {
-                                        if let Some(ref bmp) = thumb {
-                                            ui.column()
-                                                .p(3)
-                                                .bg(cpui::Color::hex(0xffffff))
-                                                .rounded_md()
-                                                .children(|ui| {
-                                                    ui.image(bmp).size(THUMB_SIDE, THUMB_SIDE);
-                                                });
-                                        } else {
-                                            ui.icon(IconName::Smartphone).size(24);
+                                        match &entry.template_name {
+                                            Some(name) if !name.is_empty() => {
+                                                ui.text(name.as_str()).font_medium();
+                                            }
+                                            _ => {
+                                                ui.text(t!("qrt-history-plain").to_string())
+                                                    .muted();
+                                            }
                                         }
                                         ui.row().w_fill().children(|_| {});
                                         if ui
@@ -391,7 +329,7 @@ impl QrTemplateTool {
                                             remove = true;
                                         }
                                     });
-                                    ui.text(record_label(&entry.name)).text_sm().truncate();
+                                    ui.text(entry.content.as_str()).text_sm().w_fill();
                                 });
                             if remove {
                                 *cx.settings_action = Some(SettingsAction::DeleteQrHistory {
@@ -536,9 +474,10 @@ impl QrTemplateTool {
     }
 
     /// Step 3 — generation options plus an explicit regenerate action.
-    fn options_step_ui(&mut self, ui: &mut Ui<'_>, _cx: &mut ToolCx<'_>, steps_w: f32) {
+    fn options_step_ui(&mut self, ui: &mut Ui<'_>, cx: &mut ToolCx<'_>, steps_w: f32) {
         let select_w = Self::step_control_w(steps_w, 150.0);
         let number_w = Self::step_control_w(steps_w, 100.0);
+        let mut option_changed = false;
         ui.column().w_fill().gap(12).children(|ui| {
             w::group(ui, |ui| {
                 w::option_row(ui, IconName::Shield, t!("qr-ec"), None::<&str>, |ui| {
@@ -549,7 +488,7 @@ impl QrTemplateTool {
                         (QrEcLevel::High, t!("qr-ec-h")),
                     ];
                     if ui.select(&mut self.ec, &levels).w(select_w).changed() {
-                        self.dirty = true;
+                        option_changed = true;
                     }
                 });
                 w::option_row(ui, IconName::Expand, t!("qr-size"), None::<&str>, |ui| {
@@ -559,7 +498,7 @@ impl QrTemplateTool {
                         .w(select_w)
                         .changed()
                     {
-                        self.dirty = true;
+                        option_changed = true;
                     }
                 });
                 w::option_row(ui, IconName::Format, t!("qr-margin"), None::<&str>, |ui| {
@@ -568,18 +507,32 @@ impl QrTemplateTool {
                         .w(number_w)
                         .changed()
                     {
-                        self.dirty = true;
+                        option_changed = true;
                     }
                 });
             });
+            if option_changed {
+                // Options affect only the preview; they never enter history by themselves.
+                let _ = self.recompute(false);
+                ui.request_repaint();
+            }
             if ui.button(t!("qrt-generate")).primary().w_fill().clicked() {
-                self.dirty = true;
+                self.dirty = false;
+                if let Some((content, template_name)) = self.recompute(true) {
+                    self.last_recorded = Some(content.clone());
+                    *cx.settings_action = Some(SettingsAction::SaveQrHistory {
+                        name: content.clone(),
+                        content,
+                        template_name,
+                    });
+                }
+                ui.toast(t!("qrt-generated")).success();
             }
         });
     }
 
     /// Step 4 — decode a screenshot from the clipboard or an image file.
-    fn decode_step_ui(&mut self, ui: &mut Ui<'_>, _cx: &mut ToolCx<'_>) {
+    fn decode_step_ui(&mut self, ui: &mut Ui<'_>, cx: &mut ToolCx<'_>) {
         let open_key = ("qr-template", "open-image");
         if let Some(paths) = ui.file_dialog_result(open_key)
             && let Some(path) = paths.first()
@@ -648,15 +601,33 @@ impl QrTemplateTool {
                             .hover(|s| s.bg(hover_bg))
                             .children_with_response(|ui| {
                                 ui.icon(IconName::Smartphone).size(15).text_color(dim);
-                                ui.text(&item.text).truncate();
+                                ui.text(&item.text).w_fill().truncate();
+                                if ui
+                                    .button("")
+                                    .icon(IconName::Copy)
+                                    .icon_only()
+                                    .ghost()
+                                    .small()
+                                    .tooltip(t!("qrt-decode-copy"))
+                                    .clicked()
+                                {
+                                    ui.copy_text(item.text.as_str());
+                                    ui.toast(t!("common-copied")).success();
+                                }
+                                if ui
+                                    .button("")
+                                    .icon(IconName::Plus)
+                                    .icon_only()
+                                    .ghost()
+                                    .small()
+                                    .tooltip(t!("qrt-decode-new-tab"))
+                                    .clicked()
+                                {
+                                    *cx.navigate_new =
+                                        Some((ToolId::QrTemplate, item.text.clone()));
+                                }
                             });
-                        if resp.clicked() {
-                            self.content = item.text.clone();
-                            self.values.clear();
-                            self.selected = None;
-                            self.dirty = true;
-                            ui.toast(t!("qrt-decode-applied")).success();
-                        }
+                        let _ = resp;
                     });
             }
         });
@@ -678,20 +649,6 @@ impl QrTemplateTool {
             self.decode_step_ui(ui, cx)
         });
     }
-}
-
-/// Short, single-line label for an automatically recorded generation.
-fn record_label(content: &str) -> String {
-    let flat = content.split_whitespace().collect::<Vec<_>>().join(" ");
-    let count = flat.chars().count();
-    let mut label: String = flat.chars().take(28).collect();
-    if count > 28 {
-        label.push('…');
-    }
-    if label.is_empty() {
-        label.push_str("QR");
-    }
-    label
 }
 
 impl Tool for QrTemplateTool {
@@ -737,12 +694,6 @@ impl Tool for QrTemplateTool {
                     self.steps_ui(ui, cx, steps_w);
                 });
             });
-
-        if self.dirty {
-            self.recompute();
-            self.dirty = false;
-        }
-        self.flush_record(ui, cx);
     }
 
     fn receive(&mut self, text: &str) {
@@ -762,13 +713,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn record_label_is_single_line_and_bounded() {
-        assert_eq!(record_label("  a\n b \t c "), "a b c");
-        let long = "x".repeat(80);
-        let label = record_label(&long);
-        assert_eq!(label.chars().count(), 29);
-        assert!(label.ends_with('…'));
-        assert_eq!(record_label("  "), "QR");
+    fn record_is_written_only_on_explicit_generation() {
+        let mut tool = QrTemplateTool::default();
+        let initial = tool.resolved.clone();
+
+        // Editing only marks the state pending; the preview keeps the previous code.
+        tool.content = "https://example.com/changed".to_owned();
+        tool.dirty = true;
+        assert_eq!(tool.resolved, initial);
+
+        let (content, template_name) = tool.recompute(true).expect("new generation");
+        assert_eq!(content, "https://example.com/changed");
+        assert_eq!(template_name, None);
+        tool.last_recorded = Some(content);
+        // Repeating the same generation does not duplicate the history entry.
+        assert!(tool.recompute(true).is_none());
+
+        tool.selected = Some("产品详情".to_owned());
+        tool.content = "https://example.com/templated".to_owned();
+        let (_, template_name) = tool.recompute(true).expect("templated generation");
+        assert_eq!(template_name.as_deref(), Some("产品详情"));
     }
 
     #[test]
@@ -777,12 +741,12 @@ mod tests {
         let initial = tool.qr_image.as_ref().expect("default code renders").size;
 
         tool.size_px = 160;
-        tool.recompute();
+        let _ = tool.recompute(false);
         let small = tool.qr_image.as_ref().expect("small code renders").size;
         assert!(small < initial, "expected {small} < {initial}");
 
         tool.size_px = 480;
-        tool.recompute();
+        let _ = tool.recompute(false);
         let large = tool.qr_image.as_ref().expect("large code renders").size;
         assert!(large > small, "expected {large} > {small}");
     }

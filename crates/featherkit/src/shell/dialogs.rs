@@ -3,7 +3,7 @@
 use cpui::{CursorIcon, IconName, Key, Ui, t};
 
 use crate::i18n;
-use crate::registry::{TOOLS, ToolId, meta, search};
+use crate::registry::{ToolId, meta, search, visible_tools};
 use crate::settings::Settings;
 use crate::theme::{self, RADIUS_ROW};
 use crate::widgets::{ModalPlace, ModalSpec, modal};
@@ -24,12 +24,12 @@ enum Origin {
 
 /// Result order for an empty query: recent tools, then favorites, then the rest of the catalog.
 fn empty_query_order(recent: &[ToolId], favorites: &[ToolId]) -> Vec<(ToolId, Origin)> {
-    let mut out: Vec<(ToolId, Origin)> = Vec::with_capacity(TOOLS.len());
+    let mut out: Vec<(ToolId, Origin)> = Vec::with_capacity(visible_tools().count());
     let tagged = recent
         .iter()
         .map(|&id| (id, Origin::Recent))
         .chain(favorites.iter().map(|&id| (id, Origin::Favorite)))
-        .chain(TOOLS.iter().map(|m| (m.id, Origin::Catalog)));
+        .chain(visible_tools().map(|m| (m.id, Origin::Catalog)));
     for (id, origin) in tagged {
         if !out.iter().any(|&(seen, _)| seen == id) {
             out.push((id, origin));
@@ -232,7 +232,7 @@ mod tests {
         let recent = [ToolId::Regex, ToolId::Jwt];
         let favorites = [ToolId::Jwt, ToolId::Color];
         let order = empty_query_order(&recent, &favorites);
-        assert_eq!(order.len(), TOOLS.len());
+        assert_eq!(order.len(), visible_tools().count());
         assert_eq!(
             &order[..3],
             &[
@@ -251,7 +251,7 @@ mod tests {
             order
                 .iter()
                 .map(|&(id, _)| id)
-                .eq(TOOLS.iter().map(|m| m.id))
+                .eq(visible_tools().map(|m| m.id))
         );
     }
 }

@@ -2,7 +2,7 @@
 
 use cpui::{CursorIcon, IconName, Ui, t};
 
-use crate::registry::TOOLS;
+use crate::registry::visible_tools;
 use crate::theme::{self, RADIUS_ROW};
 
 /// Renders a search-box-looking button of the given `height` that fills its parent's width.
@@ -28,7 +28,7 @@ pub fn search_trigger(ui: &mut Ui<'_>, height: f32) -> bool {
         .active(|s| s.bg(t.muted))
         .children_with_response(|ui| {
             ui.icon(IconName::Search).size(14).text_color(dim);
-            ui.text(t!("app-home-search", count = TOOLS.len()))
+            ui.text(t!("app-home-search", count = visible_tools().count()))
                 .text_sm()
                 .text_color(dim)
                 .w_fill()

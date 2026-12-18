@@ -118,6 +118,7 @@ pub struct FeatherKit {
     sidebar_w: f32,
     detect: home::DetectState,
     pending_nav: Option<(ToolId, String)>,
+    pending_nav_new: Option<(ToolId, String)>,
     pending_settings_action: Option<SettingsAction>,
     pending_recent: Option<(ToolId, Instant)>,
     closed_tabs: Vec<TabKey>,
@@ -167,6 +168,7 @@ impl FeatherKit {
             sidebar_w,
             detect: home::DetectState::default(),
             pending_nav: None,
+            pending_nav_new: None,
             pending_settings_action: None,
             pending_recent: None,
             closed_tabs: Vec::new(),
@@ -735,6 +737,7 @@ impl FeatherKit {
                             }
                             let settings_ref = &self.settings;
                             let nav_slot = &mut self.pending_nav;
+                            let nav_new_slot = &mut self.pending_nav_new;
                             let action_slot = &mut self.pending_settings_action;
                             let tool = self
                                 .tools
@@ -743,6 +746,7 @@ impl FeatherKit {
                             let mut cx = ToolCx {
                                 settings: settings_ref,
                                 navigate: nav_slot,
+                                navigate_new: nav_new_slot,
                                 settings_action: action_slot,
                                 content_width: (self.tool_content_w - 2.0 * BODY_PAD_X).max(240.0),
                             };
@@ -1174,6 +1178,9 @@ impl App for FeatherKit {
         if let Some((target_id, payload)) = self.pending_nav.take() {
             self.open_tool(target_id, Some(&payload));
         }
+        if let Some((target_id, payload)) = self.pending_nav_new.take() {
+            self.open_tool_instance(target_id, Some(&payload));
+        }
 
         // Deferred settings mutations requested by tools (e.g. QR template save/delete).
         if let Some(action) = self.pending_settings_action.take() {
@@ -1184,8 +1191,12 @@ impl App for FeatherKit {
                 SettingsAction::DeleteQrTemplate { name } => {
                     self.settings.delete_qr_template(&name);
                 }
-                SettingsAction::SaveQrHistory { name, content } => {
-                    self.settings.save_qr_history(name, content);
+                SettingsAction::SaveQrHistory {
+                    name,
+                    content,
+                    template_name,
+                } => {
+                    self.settings.save_qr_history(name, content, template_name);
                 }
                 SettingsAction::DeleteQrHistory { name } => {
                     self.settings.delete_qr_history(&name);

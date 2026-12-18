@@ -5,7 +5,7 @@ use std::fmt::Display;
 use cpui::{Color, CursorIcon, IconName, Ui, t};
 
 use crate::i18n;
-use crate::registry::{TOOLS, ToolId, meta};
+use crate::registry::{ToolId, meta, visible_tools};
 use crate::settings::Settings;
 use crate::theme::{self, RADIUS_PANEL, RADIUS_ROW};
 
@@ -140,7 +140,7 @@ fn title_block(ui: &mut Ui<'_>) {
         ui.text(t!(
             "app-start-version",
             version = env!("CARGO_PKG_VERSION"),
-            count = TOOLS.len()
+            count = visible_tools().count()
         ))
         .text_sm()
         .text_color(dim);

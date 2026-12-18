@@ -428,6 +428,7 @@ fn capture_visual_audit_screenshots_if_requested() {
             .map(|i| featherkit::settings::SavedQrHistory {
                 name: format!("https://shop.example.com/p/{i}?ref=app"),
                 content: format!("https://shop.example.com/p/{i}?ref=app"),
+                template_name: (i % 2 == 0).then(|| "产品详情".to_owned()),
             })
             .collect();
     };

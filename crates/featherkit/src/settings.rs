@@ -51,11 +51,14 @@ pub struct SavedQrTemplate {
     pub content: String,
 }
 
-/// A saved QR generation record: the resolved content that was encoded, plus a display label.
+/// A saved QR generation record: the resolved content that was encoded, plus its optional source
+/// template. Older settings files without `template_name` load with `None`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedQrHistory {
     pub name: String,
     pub content: String,
+    #[serde(default)]
+    pub template_name: Option<String>,
 }
 
 /// Persistent application settings stored in `%APPDATA%\FeatherKit\settings.toml`.
@@ -202,6 +205,16 @@ impl Settings {
         self.sidebar_width = self
             .sidebar_width
             .clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
+        // The standalone QR page was folded into QR Template Studio; migrate old references.
+        for id in self.favorites.iter_mut().chain(self.recent.iter_mut()) {
+            *id = visible_tool(*id);
+        }
+        for key in &mut self.open_tabs {
+            key.tool = visible_tool(key.tool);
+        }
+        if let Some(key) = &mut self.last_page {
+            key.tool = visible_tool(key.tool);
+        }
         dedup_in_place(&mut self.favorites);
         dedup_in_place(&mut self.recent);
         let mut seen_tabs = std::collections::HashSet::new();
@@ -251,9 +264,21 @@ impl Settings {
     }
 
     /// Adds a QR history entry (newest first), replacing an existing entry with the same name.
-    pub fn save_qr_history(&mut self, name: String, content: String) {
+    pub fn save_qr_history(
+        &mut self,
+        name: String,
+        content: String,
+        template_name: Option<String>,
+    ) {
         self.qr_history.retain(|h| h.name != name);
-        self.qr_history.insert(0, SavedQrHistory { name, content });
+        self.qr_history.insert(
+            0,
+            SavedQrHistory {
+                name,
+                content,
+                template_name,
+            },
+        );
         if self.qr_history.len() > MAX_QR_HISTORY {
             self.qr_history.truncate(MAX_QR_HISTORY);
         }
@@ -427,6 +452,15 @@ impl Settings {
         self.recent.retain(|&item| item != id);
         self.recent.insert(0, id);
         self.recent.truncate(MAX_RECENT_TOOLS);
+    }
+}
+
+/// Maps retired tool entries onto their replacement so old settings keep working.
+fn visible_tool(id: ToolId) -> ToolId {
+    if id == ToolId::Qr {
+        ToolId::QrTemplate
+    } else {
+        id
     }
 }
 
@@ -665,11 +699,11 @@ mod tests {
     #[test]
     fn qr_history_is_newest_first_deduped_and_capped() {
         let mut s = Settings::default();
-        s.save_qr_history("a".to_owned(), "content-a".to_owned());
-        s.save_qr_history("b".to_owned(), "content-b".to_owned());
+        s.save_qr_history("a".to_owned(), "content-a".to_owned(), None);
+        s.save_qr_history("b".to_owned(), "content-b".to_owned(), None);
         assert_eq!(s.qr_history[0].name, "b");
         // Re-saving the same name replaces in place at the front.
-        s.save_qr_history("a".to_owned(), "content-a2".to_owned());
+        s.save_qr_history("a".to_owned(), "content-a2".to_owned(), None);
         assert_eq!(s.qr_history.len(), 2);
         assert_eq!(s.qr_history[0].content, "content-a2");
         assert_eq!(s.qr_history[1].name, "b");
@@ -679,7 +713,7 @@ mod tests {
         // Auto-recording keeps at most MAX_QR_HISTORY entries and drops the oldest.
         let mut capped = Settings::default();
         for i in 0..(MAX_QR_HISTORY + 4) {
-            capped.save_qr_history(format!("r{i}"), format!("content-{i}"));
+            capped.save_qr_history(format!("r{i}"), format!("content-{i}"), None);
         }
         assert_eq!(capped.qr_history.len(), MAX_QR_HISTORY);
         assert_eq!(
@@ -689,6 +723,46 @@ mod tests {
         assert_eq!(capped.qr_history[MAX_QR_HISTORY - 1].name, "r4");
         capped.clear_qr_history();
         assert!(capped.qr_history.is_empty());
+    }
+
+    #[test]
+    fn qr_history_keeps_template_source_and_loads_legacy_entries() {
+        let mut s = Settings::default();
+        s.save_qr_history(
+            "resolved".to_owned(),
+            "resolved".to_owned(),
+            Some("产品详情".to_owned()),
+        );
+        assert_eq!(s.qr_history[0].template_name.as_deref(), Some("产品详情"));
+        let encoded = toml::to_string_pretty(&s).unwrap();
+        let restored: Settings = toml::from_str(&encoded).unwrap();
+        assert_eq!(restored.qr_history, s.qr_history);
+
+        let legacy: Settings =
+            toml::from_str("[[qr_history]]\nname = \"old\"\ncontent = \"old\"\n").unwrap();
+        assert_eq!(legacy.qr_history[0].template_name, None);
+    }
+
+    #[test]
+    fn retired_qr_tool_is_migrated_to_the_template_studio() {
+        let raw = r#"
+            favorites = ["qr"]
+            recent = ["qr"]
+            open_tabs = ["qr", "jwt"]
+            last_page = "qr"
+        "#;
+        let mut s: Settings = toml::from_str(raw).unwrap();
+        s.sanitize();
+        assert_eq!(s.favorites, vec![ToolId::QrTemplate]);
+        assert_eq!(s.recent, vec![ToolId::QrTemplate]);
+        assert_eq!(
+            s.open_tabs,
+            vec![
+                TabKey::primary(ToolId::QrTemplate),
+                TabKey::primary(ToolId::Jwt)
+            ]
+        );
+        assert_eq!(s.last_page, Some(TabKey::primary(ToolId::QrTemplate)));
     }
 
     #[test]

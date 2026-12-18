@@ -4,7 +4,7 @@
 
 use cpui::{Align, Ui, t};
 
-use crate::registry::TOOLS;
+use crate::registry::visible_tools;
 use crate::settings::Settings;
 use crate::shell::settings_page::{
     appearance_tabs, dark_theme_tiles, language_select, light_theme_tiles,
@@ -46,7 +46,7 @@ pub fn show(ui: &mut Ui<'_>, settings: &mut Settings) -> WelcomeEvents {
                     ui.column().w_fill().px(4).gap(4).children(|ui| {
                         ui.text(t!("app-welcome-title"))
                             .text_size(t.font_size + 11.0);
-                        ui.text(t!("app-welcome-desc", count = TOOLS.len()))
+                        ui.text(t!("app-welcome-desc", count = visible_tools().count()))
                             .text_color(dim);
                     });
 

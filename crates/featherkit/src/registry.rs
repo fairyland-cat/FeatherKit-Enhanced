@@ -547,9 +547,20 @@ pub fn meta(id: ToolId) -> &'static ToolMeta {
         .expect("every ToolId must be present in TOOLS")
 }
 
-/// Iterates over all tools belonging to `category`.
+/// Whether a tool should appear in menus and search. The original standalone QR tool was
+/// replaced by QR Template Studio; its registry entry stays for old-config compatibility.
+pub fn is_visible(id: ToolId) -> bool {
+    id != ToolId::Qr
+}
+
+/// Iterates over tools that should be shown to the user.
+pub fn visible_tools() -> impl Iterator<Item = &'static ToolMeta> {
+    TOOLS.iter().filter(|m| is_visible(m.id))
+}
+
+/// Iterates over visible tools belonging to `category`.
 pub fn tools_in(category: Category) -> impl Iterator<Item = &'static ToolMeta> {
-    TOOLS.iter().filter(move |m| m.category == category)
+    visible_tools().filter(move |m| m.category == category)
 }
 
 /// Searches tools by localized name, description, category name, key, and keywords.
@@ -559,11 +570,14 @@ pub fn tools_in(category: Category) -> impl Iterator<Item = &'static ToolMeta> {
 pub fn search(query: &str) -> Vec<ToolId> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
-        return TOOLS.iter().map(|m| m.id).collect();
+        return visible_tools().map(|m| m.id).collect();
     }
 
     let mut scored: Vec<(u8, usize, ToolId)> = Vec::new();
     for (index, item) in TOOLS.iter().enumerate() {
+        if !is_visible(item.id) {
+            continue;
+        }
         let name = i18n::msg(item.name_id).to_string().to_lowercase();
         let desc = i18n::msg(item.desc_id).to_string().to_lowercase();
         let cat = i18n::msg(item.category.label_id())
@@ -608,6 +622,16 @@ mod tests {
             assert_eq!(meta(item.id).id, item.id);
         }
         assert_eq!(TOOLS.len(), 35);
+    }
+
+    #[test]
+    fn retired_qr_tool_is_hidden_from_menus_and_search() {
+        assert!(!is_visible(ToolId::Qr));
+        assert!(visible_tools().all(|m| m.id != ToolId::Qr));
+        assert!(!tools_in(Category::Encoders).any(|m| m.id == ToolId::Qr));
+        let hits = search("二维码");
+        assert!(!hits.contains(&ToolId::Qr));
+        assert!(hits.contains(&ToolId::QrTemplate));
     }
 
     #[test]

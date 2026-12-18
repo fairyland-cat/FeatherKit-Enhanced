@@ -51,8 +51,13 @@ pub enum SettingsAction {
     SaveQrTemplate { name: String, content: String },
     /// Deletes a saved QR template by name.
     DeleteQrTemplate { name: String },
-    /// Adds or replaces a saved QR generation-history entry.
-    SaveQrHistory { name: String, content: String },
+    /// Adds or replaces a saved QR generation-history entry. `template_name` is `Some` when the
+    /// code was produced from a saved template.
+    SaveQrHistory {
+        name: String,
+        content: String,
+        template_name: Option<String>,
+    },
     /// Deletes a saved QR history entry by name.
     DeleteQrHistory { name: String },
     /// Clears the whole QR generation history.
@@ -65,6 +70,8 @@ pub struct ToolCx<'a> {
     pub settings: &'a Settings,
     /// Optional request to navigate to another tool and pass it text (e.g. JWT -> JSON Formatter).
     pub navigate: &'a mut Option<(ToolId, String)>,
+    /// Like `navigate`, but always opens a fresh tab instance (used for parallel QR decoding).
+    pub navigate_new: &'a mut Option<(ToolId, String)>,
     /// Optional deferred settings mutation, applied by the shell after `ui()`.
     pub settings_action: &'a mut Option<SettingsAction>,
     /// Measured usable width of the tool's content pane, from the shell's body
