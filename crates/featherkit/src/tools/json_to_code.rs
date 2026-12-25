@@ -2,6 +2,7 @@
 
 use cpui::{IconName, Ui, t};
 use featherkit_core::generate::json_to_code::{CodeLanguage, JsonToCodeOptions, generate_code};
+use featherkit_core::highlight::Language;
 
 use crate::tools::{Tool, ToolCx};
 use crate::widgets as w;
@@ -101,9 +102,17 @@ impl Tool for JsonToCodeTool {
             CodeLanguage::Go => "types.go",
             CodeLanguage::Python => "types.py",
         };
+        let out_lang = match self.language {
+            CodeLanguage::TypeScript => Language::TypeScript,
+            CodeLanguage::Rust => Language::Rust,
+            CodeLanguage::Go => Language::Go,
+            CodeLanguage::Python => Language::Python,
+        };
         let spec = w::IoSpec::new("json-to-code")
             .save_name(save_name)
             .filter("JSON", &["json"])
+            .syntax_in(Language::Json)
+            .syntax_out(out_lang)
             .allow_swap(false)
             .stats(true)
             .validity(true);

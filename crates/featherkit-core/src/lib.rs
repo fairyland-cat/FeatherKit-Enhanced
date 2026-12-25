@@ -11,6 +11,7 @@ pub mod error;
 pub mod format;
 pub mod generate;
 pub mod graphic;
+pub mod highlight;
 pub mod testers;
 pub mod text;
 pub mod update;

@@ -5,6 +5,7 @@ use featherkit_core::format::json::{
     JsonIndent, JsonNodeKind, JsonOptions, JsonTreeNode, build_json_tree, filter_json_tree,
     format_json, parse_json,
 };
+use featherkit_core::highlight::Language;
 
 use crate::registry::ToolId;
 use crate::tools::{Tool, ToolCx};
@@ -201,6 +202,7 @@ impl Tool for JsonFormatterTool {
         let spec = w::IoSpec::new("json-formatter")
             .save_name("formatted.json")
             .filter("JSON", &["json"])
+            .syntax(Language::Json)
             .allow_swap(false)
             .stats(true)
             .validity(true);

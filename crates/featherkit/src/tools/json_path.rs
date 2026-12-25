@@ -1,6 +1,7 @@
 //! RFC 9535 JSONPath Tester tool, with live path suggestions from the JSON structure.
 
 use cpui::{IconName, Ui, t};
+use featherkit_core::highlight::{Language, tokenize};
 use featherkit_core::testers::jsonpath::{PathSuggestion, query_jsonpath, suggest_paths};
 
 use crate::theme;
@@ -76,13 +77,23 @@ impl Tool for JsonPathTool {
 
         w::section(ui, t!("jpath-query"), |ui| {
             ui.row().w_fill().gap(8).items_center().children(|ui| {
-                if ui
+                let (palette, tokens) = if w::syntax_highlight_enabled() {
+                    let p = theme::syntax_palette(&ui.theme());
+                    (Some(p), tokenize(&self.query, Language::JsonPath))
+                } else {
+                    (None, Vec::new())
+                };
+                let mut input = ui
                     .text_input(&mut self.query)
                     .placeholder(t!("jpath-query-placeholder"))
                     .clearable()
-                    .w_fill()
-                    .changed()
-                {
+                    .w_fill();
+                if let Some(palette) = palette {
+                    for tok in tokens.into_iter().take(200) {
+                        input = input.highlight(tok.range, palette.background(tok.kind));
+                    }
+                }
+                if input.changed() {
                     self.dirty = true;
                 }
                 if self.error.is_none() && !self.query.trim().is_empty() {
@@ -151,6 +162,8 @@ impl Tool for JsonPathTool {
         let spec = w::IoSpec::new("json-path")
             .save_name("jsonpath-result.json")
             .filter("JSON", &["json"])
+            .syntax_in(Language::Json)
+            .syntax_out(Language::Json)
             .allow_swap(false)
             .stats(true);
         let ev = w::io_split(

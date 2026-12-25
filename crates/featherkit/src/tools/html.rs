@@ -2,6 +2,7 @@
 
 use cpui::{IconName, Ui, t};
 use featherkit_core::encode::html::{HtmlScope, decode_html, encode_html};
+use featherkit_core::highlight::Language;
 
 use crate::tools::{Tool, ToolCx};
 use crate::widgets as w;
@@ -76,6 +77,7 @@ impl Tool for HtmlTool {
         let spec = w::IoSpec::new("html")
             .save_name("output.html")
             .filter("HTML", &["html", "htm"])
+            .syntax(Language::Html)
             .stats(true);
         let ev = w::io_split(ui, spec, &mut self.input, &self.output, None);
         if ev.input_changed {

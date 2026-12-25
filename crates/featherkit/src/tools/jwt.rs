@@ -4,6 +4,7 @@ use cpui::{IconName, TableColumn, Ui, t};
 use featherkit_core::encode::jwt::{
     DecodedJwt, JwtAlg, TokenTimeStatus, VerifyStatus, decode_jwt, encode_jwt, verify_jwt,
 };
+use featherkit_core::highlight::Language;
 
 use crate::registry::ToolId;
 use crate::tools::{Tool, ToolCx};
@@ -205,8 +206,12 @@ impl JwtTool {
 
         // Header & Payload panels
         let wide = ui.available_width() >= 800.0;
-        let header_spec = w::IoSpec::new("jwt-header").save_name("header.json");
-        let payload_spec = w::IoSpec::new("jwt-payload").save_name("payload.json");
+        let header_spec = w::IoSpec::new("jwt-header")
+            .save_name("header.json")
+            .syntax(Language::Json);
+        let payload_spec = w::IoSpec::new("jwt-payload")
+            .save_name("payload.json")
+            .syntax(Language::Json);
         if wide {
             ui.row().w_fill().gap(12).items_start().children(|ui| {
                 ui.column().w_fill().children(|ui| {
@@ -277,6 +282,7 @@ impl JwtTool {
             } else if is_asym {
                 let pubkey_spec = w::IoSpec::new("jwt-pubkey")
                     .filter("PEM / JWK", &["pem", "crt", "cer", "pub", "json", "jwk"])
+                    .syntax_in(Language::Pem)
                     .allow_swap(false);
                 if w::input_panel(
                     ui,
@@ -355,8 +361,12 @@ impl JwtTool {
             );
         });
 
-        let h_spec = w::IoSpec::new("jwt-enc-h").allow_open(false);
-        let p_spec = w::IoSpec::new("jwt-enc-p").allow_open(false);
+        let h_spec = w::IoSpec::new("jwt-enc-h")
+            .syntax(Language::Json)
+            .allow_open(false);
+        let p_spec = w::IoSpec::new("jwt-enc-p")
+            .syntax(Language::Json)
+            .allow_open(false);
         let wide = ui.available_width() >= 800.0;
         if wide {
             ui.row().w_fill().gap(12).items_start().children(|ui| {

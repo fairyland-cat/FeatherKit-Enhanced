@@ -77,6 +77,8 @@ pub struct Settings {
     pub font_size: f32,
     /// Compact control density.
     pub compact: bool,
+    /// Colorize structured text (JSON, YAML, SQL, code, etc.) in tool editors.
+    pub syntax_highlight: bool,
     /// Enable clipboard smart detection.
     pub smart_detect: bool,
     /// Run smart detection once on startup.
@@ -126,6 +128,7 @@ impl Default for Settings {
             dark_theme: DarkTheme::Night,
             font_size: DEFAULT_FONT_SIZE,
             compact: false,
+            syntax_highlight: true,
             smart_detect: true,
             detect_on_startup: true,
             show_recent: true,
@@ -776,5 +779,14 @@ mod tests {
         assert!(!s.welcome_shown);
         assert!(!s.check_updates_on_startup);
         assert_eq!(s.skipped_version, None);
+        assert!(s.syntax_highlight);
+    }
+
+    #[test]
+    fn syntax_highlight_defaults_on_and_can_be_disabled() {
+        let legacy: Settings = toml::from_str("compact = true\n").unwrap();
+        assert!(legacy.syntax_highlight);
+        let off: Settings = toml::from_str("syntax_highlight = false\n").unwrap();
+        assert!(!off.syntax_highlight);
     }
 }

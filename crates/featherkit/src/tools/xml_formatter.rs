@@ -2,6 +2,7 @@
 
 use cpui::{IconName, Ui, t};
 use featherkit_core::format::xml::{XmlIndent, format_xml};
+use featherkit_core::highlight::Language;
 
 use crate::tools::{Tool, ToolCx};
 use crate::widgets as w;
@@ -57,6 +58,7 @@ impl Tool for XmlFormatterTool {
         let spec = w::IoSpec::new("xml-formatter")
             .save_name("formatted.xml")
             .filter("XML", &["xml", "svg", "xsd"])
+            .syntax(Language::Xml)
             .allow_swap(false)
             .stats(true)
             .validity(true);

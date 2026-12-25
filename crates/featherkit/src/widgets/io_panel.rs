@@ -1,15 +1,40 @@
 //! Input/Output split panels, viewport-fitted textarea sizing, and monospace read-only view.
 
+use std::cell::Cell;
 use std::fmt::Display;
 use std::fs;
 
 use cpui::{FileDialog, IconName, Ui, t};
+use featherkit_core::highlight::{Language, tokenize};
 
-use crate::widgets::fit::fit_rows;
+use crate::theme;
+use crate::widgets::fit::{fit_rows, row_advance};
 use crate::widgets::page::{block_title, format_byte_size};
 
 /// Threshold above which read-only textarea preview is truncated to keep frames fast.
 const PREVIEW_MAX_BYTES: usize = 64 * 1024;
+/// Upper bound on highlighted bytes and token runs to keep interactive frames fast.
+const HIGHLIGHT_MAX_BYTES: usize = 64 * 1024;
+const HIGHLIGHT_MAX_TOKENS: usize = 2000;
+
+thread_local! {
+    /// Global syntax-highlighting preference mirrored from `Settings` by the shell each frame.
+    static SYNTAX_HIGHLIGHT: Cell<bool> = const { Cell::new(true) };
+}
+
+/// Mirrors the persisted `syntax_highlight` setting into the render pass.
+pub fn set_syntax_highlight(enabled: bool) {
+    SYNTAX_HIGHLIGHT.with(|v| v.set(enabled));
+}
+
+/// Returns whether syntax highlighting is currently enabled globally.
+pub fn syntax_highlight_enabled() -> bool {
+    SYNTAX_HIGHLIGHT.with(|v| v.get())
+}
+
+fn syntax_enabled() -> bool {
+    syntax_highlight_enabled()
+}
 /// Height of every panel header row, so side-by-side panels and the swap button line up.
 const PANEL_HEADER_H: f32 = 28.0;
 /// Gap between a panel header and its body.
@@ -36,6 +61,10 @@ pub struct IoSpec<'a> {
     pub stats: bool,
     /// Whether the output header shows a valid / invalid badge.
     pub validity: bool,
+    /// Optional syntax grammar for tinted input.
+    pub syntax_in: Option<Language>,
+    /// Optional syntax grammar for colored output.
+    pub syntax_out: Option<Language>,
 }
 
 impl<'a> IoSpec<'a> {
@@ -50,6 +79,8 @@ impl<'a> IoSpec<'a> {
             allow_save: true,
             stats: false,
             validity: false,
+            syntax_in: None,
+            syntax_out: None,
         }
     }
 
@@ -89,6 +120,33 @@ impl<'a> IoSpec<'a> {
         self.validity = show;
         self
     }
+
+    /// Enables syntax coloring for structured input and output.
+    pub const fn syntax(mut self, language: Language) -> Self {
+        self.syntax_in = Some(language);
+        self.syntax_out = Some(language);
+        self
+    }
+
+    /// Enables syntax coloring for the input panel only.
+    pub const fn syntax_in(mut self, language: Language) -> Self {
+        self.syntax_in = Some(language);
+        self
+    }
+
+    /// Enables syntax coloring for the output panel only.
+    pub const fn syntax_out(mut self, language: Language) -> Self {
+        self.syntax_out = Some(language);
+        self
+    }
+}
+
+fn active_syntax_in(spec: &IoSpec<'_>) -> Option<Language> {
+    syntax_enabled().then_some(spec.syntax_in).flatten()
+}
+
+fn active_syntax_out(spec: &IoSpec<'_>) -> Option<Language> {
+    syntax_enabled().then_some(spec.syntax_out).flatten()
 }
 
 /// Interaction results reported by [`io_split`].
@@ -241,15 +299,25 @@ pub fn input_panel(
                 }
             },
         );
-        if ui
+        let lang = active_syntax_in(spec);
+        let palette = lang.map(|_| theme::syntax_palette(&ui.theme()));
+        let tokens = match (lang, value.len() <= HIGHLIGHT_MAX_BYTES) {
+            (Some(lang), true) => tokenize(value, lang),
+            _ => Vec::new(),
+        };
+        let mut input = ui
             .textarea(value)
             .multiline(rows)
             .mono()
             .when(!wrap, |editor| editor.no_wrap())
             .aria_label(title)
-            .placeholder(t!("common-input-placeholder"))
-            .changed()
-        {
+            .placeholder(t!("common-input-placeholder"));
+        if let Some(palette) = palette {
+            for tok in tokens.into_iter().take(HIGHLIGHT_MAX_TOKENS) {
+                input = input.highlight(tok.range, palette.background(tok.kind));
+            }
+        }
+        if input.changed() {
             changed = true;
         }
     });
@@ -283,6 +351,8 @@ pub fn output_panel(
         }
     }
 
+    let highlight = active_syntax_out(spec);
+    let palette = highlight.map(|_| theme::syntax_palette(&ui.theme()));
     let (mut preview, truncated) = preview_slice(output);
     let has_result = !output.is_empty() || error.is_some();
     let valid = (spec.validity && has_result).then_some(error.is_none());
@@ -295,7 +365,9 @@ pub fn output_panel(
             &title,
             |ui| status_line(ui, valid, stats),
             |ui| {
-                wrap = wrap_toggle(ui);
+                if highlight.is_none() {
+                    wrap = wrap_toggle(ui);
+                }
                 if ui
                     .button(t!("common-copy"))
                     .ghost()
@@ -327,13 +399,19 @@ pub fn output_panel(
                 }
             },
         );
-        ui.textarea(&mut preview)
-            .multiline(rows)
-            .mono()
-            .when(!wrap, |editor| editor.no_wrap())
-            .aria_label(title)
-            .read_only()
-            .placeholder(t!("common-output-placeholder"));
+        if let (Some(lang), Some(palette)) = (highlight, palette)
+            && preview.len() <= HIGHLIGHT_MAX_BYTES
+        {
+            syntax_view(ui, &preview, lang, &palette, rows);
+        } else {
+            ui.textarea(&mut preview)
+                .multiline(rows)
+                .mono()
+                .when(!wrap, |editor| editor.no_wrap())
+                .aria_label(title)
+                .read_only()
+                .placeholder(t!("common-output-placeholder"));
+        }
         if truncated {
             ui.alert(t!("common-large-input-warning")).warning();
         }
@@ -407,6 +485,42 @@ fn swap_button(ui: &mut Ui<'_>, output: &str, icon_only: bool, ev: &mut IoEvents
     {
         ev.swap = true;
     }
+}
+
+/// Renders read-only syntax-colored text in a scrollable surface matching the textarea height.
+fn syntax_view(
+    ui: &mut Ui<'_>,
+    text: &str,
+    lang: Language,
+    palette: &theme::SyntaxPalette,
+    rows: u32,
+) {
+    let panel_bg = theme::group_bg(&ui.theme());
+    let height = rows as f32 * row_advance(ui) + 14.0;
+    ui.scroll()
+        .w_fill()
+        .h(height)
+        .p(12)
+        .bg(panel_bg)
+        .rounded(theme::RADIUS_PANEL)
+        .children(|ui| {
+            ui.rich_text::<()>(|rt| {
+                let mut last = 0;
+                for tok in tokenize(text, lang).into_iter().take(HIGHLIGHT_MAX_TOKENS) {
+                    if tok.range.start > last {
+                        rt.text(&text[last..tok.range.start]).mono();
+                    }
+                    rt.text(&text[tok.range.clone()])
+                        .mono()
+                        .text_color(palette.foreground(tok.kind));
+                    last = tok.range.end;
+                }
+                if last < text.len() {
+                    rt.text(&text[last..]).mono();
+                }
+            })
+            .selectable();
+        });
 }
 
 /// Renders selectable monospaced text inside a bordered scrollable surface card.

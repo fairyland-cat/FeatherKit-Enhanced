@@ -5,6 +5,7 @@ use featherkit_core::convert::csv_json::{
     CsvDelimiter, CsvOptions, CsvTable, csv_to_json, json_to_csv, parse_csv_table,
 };
 use featherkit_core::format::json::JsonIndent;
+use featherkit_core::highlight::Language;
 
 use crate::registry::ToolId;
 use crate::tools::{Tool, ToolCx};
@@ -175,13 +176,15 @@ impl Tool for CsvJsonTool {
             },
         );
 
-        let save_name = match self.direction {
-            Direction::CsvToJson => "converted.json",
-            Direction::JsonToCsv => "converted.csv",
+        let (save_name, in_lang, out_lang) = match self.direction {
+            Direction::CsvToJson => ("converted.json", Language::Csv, Language::Json),
+            Direction::JsonToCsv => ("converted.csv", Language::Json, Language::Csv),
         };
         let spec = w::IoSpec::new("csv-json")
             .save_name(save_name)
             .filter("CSV / JSON", &["csv", "tsv", "json"])
+            .syntax_in(in_lang)
+            .syntax_out(out_lang)
             .stats(true)
             .validity(true);
 

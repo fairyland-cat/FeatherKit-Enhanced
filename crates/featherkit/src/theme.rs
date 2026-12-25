@@ -9,6 +9,7 @@
 //! tokens from `ui.theme()` and the helpers below.
 
 use cpui::{Color, Theme};
+use featherkit_core::highlight::TokenKind;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::settings::Settings;
@@ -353,6 +354,69 @@ pub fn accent_line(t: &Theme) -> Color {
         t.accent.mix(WHITE, 0.32)
     } else {
         t.accent
+    }
+}
+
+/// Theme-derived colors for structured-text syntax highlighting.
+///
+/// `foreground` is used by read-only rich-text views; `background` is a translucent fill painted
+/// behind editable text so the user's own foreground color stays legible while typing.
+pub struct SyntaxPalette {
+    foreground: [Color; 8],
+    background: [Color; 8],
+}
+
+impl SyntaxPalette {
+    fn index(kind: TokenKind) -> usize {
+        match kind {
+            TokenKind::Key => 0,
+            TokenKind::String => 1,
+            TokenKind::Number => 2,
+            TokenKind::Keyword => 3,
+            TokenKind::Punctuation => 4,
+            TokenKind::Comment => 5,
+            TokenKind::Tag => 6,
+            TokenKind::Variable => 7,
+        }
+    }
+
+    pub fn foreground(&self, kind: TokenKind) -> Color {
+        self.foreground[Self::index(kind)]
+    }
+
+    pub fn background(&self, kind: TokenKind) -> Color {
+        self.background[Self::index(kind)]
+    }
+}
+
+/// Builds a syntax palette from the active theme, keeping contrast in both light and dark modes.
+pub fn syntax_palette(t: &Theme) -> SyntaxPalette {
+    let dark = t.is_dark();
+    let light_ink = if dark { WHITE } else { BLACK };
+    let foreground = [
+        t.accent.mix(light_ink, if dark { 0.45 } else { 0.18 }),
+        t.success.mix(t.foreground, if dark { 0.20 } else { 0.45 }),
+        t.warning.mix(t.foreground, if dark { 0.20 } else { 0.55 }),
+        t.danger.mix(light_ink, if dark { 0.35 } else { 0.20 }),
+        t.muted_foreground,
+        text_dim(t),
+        t.accent.mix(light_ink, if dark { 0.25 } else { 0.35 }),
+        t.warning.mix(light_ink, if dark { 0.30 } else { 0.15 }),
+    ];
+    let alpha = if dark { 0.22 } else { 0.18 };
+    let background = [
+        t.accent.alpha(alpha),
+        t.success.alpha(alpha),
+        t.warning.alpha(alpha),
+        t.danger.alpha(alpha),
+        t.muted_foreground.alpha(alpha * 0.6),
+        t.muted_foreground.alpha(alpha * 0.5),
+        t.accent.alpha(alpha * 0.85),
+        t.warning.alpha(alpha * 0.9),
+    ];
+    SyntaxPalette {
+        foreground,
+        background,
     }
 }
 

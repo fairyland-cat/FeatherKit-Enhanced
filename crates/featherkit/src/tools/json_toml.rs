@@ -3,6 +3,7 @@
 use cpui::{IconName, Ui, t};
 use featherkit_core::convert::json_toml::{json_to_toml, toml_to_json};
 use featherkit_core::format::json::JsonIndent;
+use featherkit_core::highlight::Language;
 
 use crate::registry::ToolId;
 use crate::tools::{Tool, ToolCx};
@@ -104,13 +105,15 @@ impl Tool for JsonTomlTool {
             },
         );
 
-        let save_name = match self.direction {
-            Direction::JsonToToml => "converted.toml",
-            Direction::TomlToJson => "converted.json",
+        let (save_name, in_lang, out_lang) = match self.direction {
+            Direction::JsonToToml => ("converted.toml", Language::Json, Language::Toml),
+            Direction::TomlToJson => ("converted.json", Language::Toml, Language::Json),
         };
         let spec = w::IoSpec::new("json-toml")
             .save_name(save_name)
             .filter("JSON / TOML", &["json", "toml"])
+            .syntax_in(in_lang)
+            .syntax_out(out_lang)
             .stats(true)
             .validity(true);
 

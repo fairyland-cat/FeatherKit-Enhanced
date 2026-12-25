@@ -7,6 +7,7 @@ use cpui::{FileDialog, IconName, Ui, t};
 use featherkit_core::encode::x509::{
     CertValidityStatus, ParsedCert, parse_certificate_bytes, parse_pem_certificates,
 };
+use featherkit_core::highlight::Language;
 
 use crate::registry::ToolId;
 use crate::tools::{Tool, ToolCx};
@@ -141,6 +142,7 @@ impl Tool for CertInspectorTool {
         );
 
         let spec = w::IoSpec::new("cert-pem")
+            .syntax_in(Language::Pem)
             .allow_open(false)
             .allow_swap(false);
         if w::input_panel(ui, &spec, t!("cert-input"), &mut self.input, 5) {

@@ -735,6 +735,7 @@ impl FeatherKit {
                             } else {
                                 widgets::set_viewport(0.0, 0.0);
                             }
+                            widgets::set_syntax_highlight(self.settings.syntax_highlight);
                             let settings_ref = &self.settings;
                             let nav_slot = &mut self.pending_nav;
                             let nav_new_slot = &mut self.pending_nav_new;

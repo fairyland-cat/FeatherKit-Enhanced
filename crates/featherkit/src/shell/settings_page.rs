@@ -116,6 +116,7 @@ enum Row {
     DarkTheme,
     FontSize,
     Compact,
+    SyntaxHighlight,
     WindowFrame,
     ClearRecent,
     ClearFavorites,
@@ -157,7 +158,12 @@ const GROUPS: &[Group] = &[
     Group {
         section: Section::Appearance,
         title: "settings-group-interface",
-        rows: &[Row::FontSize, Row::Compact, Row::WindowFrame],
+        rows: &[
+            Row::FontSize,
+            Row::Compact,
+            Row::SyntaxHighlight,
+            Row::WindowFrame,
+        ],
     },
     Group {
         section: Section::Data,
@@ -204,6 +210,7 @@ fn row_title(row: Row) -> &'static str {
         Row::DarkTheme => "settings-dark-theme",
         Row::FontSize => "settings-font-size",
         Row::Compact => "settings-compact",
+        Row::SyntaxHighlight => "settings-syntax-highlight",
         Row::WindowFrame => "settings-window-frame",
         Row::ClearRecent => "settings-clear-recent",
         Row::ClearFavorites => "settings-clear-favorites",
@@ -229,6 +236,7 @@ fn row_desc(row: Row, settings: &Settings, updater: &UpdateManager) -> Option<St
             return Some(t!("settings-font-size-desc", size = size).to_string());
         }
         Row::Compact => "settings-compact-desc",
+        Row::SyntaxHighlight => "settings-syntax-highlight-desc",
         Row::WindowFrame => "settings-window-frame-desc",
         Row::ClearRecent => "settings-clear-recent-desc",
         Row::ClearFavorites => "settings-clear-favorites-desc",
@@ -714,6 +722,7 @@ fn control(
                 ev.changed = true;
             }
         }
+        Row::SyntaxHighlight => ev.changed |= switch(ui, &mut settings.syntax_highlight),
         Row::WindowFrame => {
             let modes = [
                 (false, t!("settings-window-frameless")),

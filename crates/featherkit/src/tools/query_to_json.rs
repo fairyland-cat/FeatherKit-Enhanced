@@ -2,6 +2,7 @@
 
 use cpui::{Ui, t};
 use featherkit_core::convert::query_json::{QueryInputMode, QueryToJsonOptions, query_to_json};
+use featherkit_core::highlight::Language;
 
 use crate::tools::{Tool, ToolCx};
 use crate::widgets as w;
@@ -56,6 +57,8 @@ impl Tool for QueryToJsonTool {
         let spec = w::IoSpec::new("query-to-json")
             .save_name("query.json")
             .filter("JSON", &["json"])
+            .syntax_in(Language::Query)
+            .syntax_out(Language::Json)
             .allow_swap(false)
             .stats(true);
         let ev = w::io_split(

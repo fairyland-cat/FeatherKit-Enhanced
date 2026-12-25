@@ -2,6 +2,7 @@
 
 use cpui::{IconName, TableColumn, Ui, t};
 use featherkit_core::encode::url::{ParsedUrl, UrlMode, decode_url, encode_url, parse_url};
+use featherkit_core::highlight::Language;
 
 use crate::tools::{Tool, ToolCx};
 use crate::widgets as w;
@@ -85,7 +86,10 @@ impl Tool for UrlTool {
             |_, _| {},
         );
 
-        let spec = w::IoSpec::new("url").save_name("url.txt").stats(true);
+        let spec = w::IoSpec::new("url")
+            .save_name("url.txt")
+            .syntax(Language::Url)
+            .stats(true);
         let ev = w::io_split(
             ui,
             spec,

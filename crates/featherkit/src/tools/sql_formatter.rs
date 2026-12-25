@@ -2,6 +2,7 @@
 
 use cpui::{IconName, Ui, t};
 use featherkit_core::format::sql::{SqlIndent, SqlOptions, format_sql};
+use featherkit_core::highlight::Language;
 
 use crate::tools::{Tool, ToolCx};
 use crate::widgets as w;
@@ -81,6 +82,7 @@ impl Tool for SqlFormatterTool {
         let spec = w::IoSpec::new("sql-formatter")
             .save_name("formatted.sql")
             .filter("SQL", &["sql"])
+            .syntax(Language::Sql)
             .allow_swap(false)
             .stats(true);
         let ev = w::io_split(ui, spec, &mut self.input, &self.output, None);

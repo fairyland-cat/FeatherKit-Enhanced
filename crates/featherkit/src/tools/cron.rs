@@ -4,8 +4,10 @@ use cpui::{IconName, TableColumn, Ui, t};
 use featherkit_core::convert::cron::{
     CronAnalysis, CronField, CronFieldInfo, DescribeLang, TokenMeaning, parse_cron,
 };
+use featherkit_core::highlight::{Language, tokenize};
 
 use crate::i18n;
+use crate::theme;
 
 use crate::tools::{Tool, ToolCx};
 use crate::widgets as w;
@@ -98,13 +100,23 @@ impl Tool for CronTool {
                 t!("cron-expr"),
                 None::<&str>,
                 |ui| {
-                    if ui
+                    let (palette, tokens) = if w::syntax_highlight_enabled() {
+                        let p = theme::syntax_palette(&ui.theme());
+                        (Some(p), tokenize(&self.expr, Language::Cron))
+                    } else {
+                        (None, Vec::new())
+                    };
+                    let mut input = ui
                         .text_input(&mut self.expr)
                         .placeholder(t!("cron-expr-placeholder"))
                         .clearable()
-                        .w(260)
-                        .changed()
-                    {
+                        .w(260);
+                    if let Some(palette) = palette {
+                        for tok in tokens.into_iter().take(200) {
+                            input = input.highlight(tok.range, palette.background(tok.kind));
+                        }
+                    }
+                    if input.changed() {
                         self.dirty = true;
                     }
                 },

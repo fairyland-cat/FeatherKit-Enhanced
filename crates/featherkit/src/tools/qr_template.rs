@@ -11,6 +11,7 @@ use std::fs;
 use cpui::{FileDialog, IconName, Ui, t};
 use featherkit_core::encode::qr::{QrEcLevel, QrImage, encode_rgba_png, generate_qr};
 use featherkit_core::encode::qr_decode::{DecodedQr, decode_qr_from_png};
+use featherkit_core::highlight::Language;
 
 use crate::registry::ToolId;
 use crate::settings::{MAX_QR_HISTORY, SavedQrHistory, SavedQrTemplate};
@@ -406,6 +407,7 @@ impl QrTemplateTool {
     /// Step 2 — template text, field values, and saving the current content as a template.
     fn content_step_ui(&mut self, ui: &mut Ui<'_>, cx: &mut ToolCx<'_>, steps_w: f32) {
         let spec = w::IoSpec::new("qr-template-content")
+            .syntax_in(Language::QrTemplate)
             .allow_open(false)
             .allow_swap(false);
         if w::input_panel(ui, &spec, t!("qrt-content"), &mut self.content, 5) {

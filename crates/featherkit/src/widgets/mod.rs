@@ -15,7 +15,7 @@ pub use copy::{copy_button, copy_icon_button, value_row, value_row_with_badge};
 pub use fit::{fit_rows, row_advance, set_viewport};
 pub use io_panel::{
     IoEvents, IoSpec, WIDE_BREAKPOINT, input_panel, io_split, mono_view, output_panel,
-    panel_header, status_line,
+    panel_header, set_syntax_highlight, status_line, syntax_highlight_enabled,
 };
 pub use job::{Job, ProgressJob};
 pub use modal::{ModalPlace, ModalSpec, modal};

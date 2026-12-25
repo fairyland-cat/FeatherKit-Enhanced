@@ -3,6 +3,7 @@
 use cpui::{IconName, Ui, t};
 use featherkit_core::convert::json_yaml::{json_to_yaml, yaml_to_json};
 use featherkit_core::format::json::JsonIndent;
+use featherkit_core::highlight::Language;
 
 use crate::registry::ToolId;
 use crate::tools::{Tool, ToolCx};
@@ -135,13 +136,15 @@ impl Tool for JsonYamlTool {
             },
         );
 
-        let save_name = match self.direction {
-            Direction::JsonToYaml => "converted.yaml",
-            Direction::YamlToJson => "converted.json",
+        let (save_name, in_lang, out_lang) = match self.direction {
+            Direction::JsonToYaml => ("converted.yaml", Language::Json, Language::Yaml),
+            Direction::YamlToJson => ("converted.json", Language::Yaml, Language::Json),
         };
         let spec = w::IoSpec::new("json-yaml")
             .save_name(save_name)
             .filter("JSON / YAML", &["json", "yaml", "yml"])
+            .syntax_in(in_lang)
+            .syntax_out(out_lang)
             .stats(true)
             .validity(true);
 

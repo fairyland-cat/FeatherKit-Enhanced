@@ -1,6 +1,7 @@
 //! Native Markdown Preview rendered entirely with CPUI widgets.
 
 use cpui::{IconName, TableColumn, Ui, t};
+use featherkit_core::highlight::Language;
 use featherkit_core::text::markdown::{MdBlock, MdRun, parse_markdown};
 
 use crate::tools::{Tool, ToolCx};
@@ -181,6 +182,7 @@ impl Tool for MarkdownTool {
         let spec = w::IoSpec::new("markdown")
             .save_name("document.md")
             .filter("Markdown", &["md", "markdown", "txt"])
+            .syntax_in(Language::Markdown)
             .allow_swap(false);
 
         let mut changed = false;
